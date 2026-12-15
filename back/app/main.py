@@ -1,0 +1,81 @@
+import asyncio, hmac
+from contextlib import asynccontextmanager
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
+from sqlalchemy import select
+from .config import get_settings
+from .db import SessionLocal, init_db
+from .models import Task
+from .routes import chat, data, files, settings as settings_routes
+from .scheduler import run_task, run_worker
+from .schemas import Accepted, Ok, RUN_EVENT_ADAPTER
+from .security import require_api_key
+from .stt import stt_socket
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    st = get_settings()
+    if st.secret_key == "change-me" or st.api_key == "change-me":
+        raise RuntimeError("Set SECRET_KEY and API_KEY (run ./setup.sh, or set them in the environment)")
+    await init_db()
+    st.workspace  # ensure exists
+    worker = asyncio.create_task(run_worker()) if st.embedded_worker else None
+    yield
+    if worker:
+        worker.cancel()
+
+
+app = FastAPI(title="Personal Agent API", version="1.0.0", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+              description="Backend of the personal agent. All /api routes need the X-API-Key header. The contract snapshot lives in docs/api/openapi.v1.json "
+                          "(see docs/api-contract.md for what OpenAPI cannot express: the audio WebSocket and webhook triggers).")
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().origins, allow_methods=["*"], allow_headers=["*"])
+
+api = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
+for mod in (chat, settings_routes, data, files):
+    api.include_router(mod.r)
+
+
+def build_openapi() -> dict:
+    """OpenAPI document = routes + the SSE event union (`RunEvent`), which no route returns directly."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    schema = get_openapi(title=app.title, version=app.version, description=app.description, routes=app.routes)
+    ev = RUN_EVENT_ADAPTER.json_schema(ref_template="#/components/schemas/{model}")
+    defs = ev.pop("$defs", {})
+    comps = schema.setdefault("components", {}).setdefault("schemas", {})
+    comps.update(defs)
+    comps["RunEvent"] = ev
+    app.openapi_schema = schema
+    return schema
+
+
+@api.get("/openapi.json", include_in_schema=False)
+async def openapi_json():
+    return build_openapi()
+
+
+app.include_router(api)
+
+
+@app.get("/health", response_model=Ok, summary="Liveness (public, no key)")
+async def health():
+    return {"ok": True}
+
+
+@app.post("/hooks/{task_id}", response_model=Accepted, summary="Webhook trigger for an event task (secured by the per-task ?token=, not the API key)")  # event trigger: protected by a per-task secret token, not the API key
+async def hook(task_id: str, token: str, request: Request):
+    async with SessionLocal() as s:
+        t = await s.get(Task, task_id)
+        if not t or t.trigger_type != "event" or not t.enabled or not hmac.compare_digest(token, t.hook_token):
+            raise HTTPException(404)
+        if t.status == "running":
+            raise HTTPException(409, "already running")
+    asyncio.create_task(run_task(task_id, "event"))
+    return {"accepted": True}
+
+
+@app.websocket("/ws/stt")
+async def ws_stt(ws: WebSocket, ticket: str):
+    await stt_socket(ws, ticket)

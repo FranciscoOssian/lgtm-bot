@@ -1,0 +1,40 @@
+{
+  "name": "personal-agent-front",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit",
+    "gen:api": "openapi-typescript ../docs/api/openapi.v1.json --default-non-nullable false -o src/lib/api/schema.d.ts",
+    "api:pull": "node scripts/api-pull.mjs && npm run gen:api",
+    "api:diff": "node ../scripts/api-diff.mjs ../docs/api/openapi.v1.previous.json ../docs/api/openapi.v1.json",
+    "mock:api": "node tools/mock-api/server.mjs",
+    "verify": "node tools/verify/run.mjs",
+    "skills:sync": "node ../scripts/sync-skills.mjs"
+  },
+  "dependencies": {
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "geist": "^1.10.0",
+    "lucide-react": "^1.92.0",
+    "motion": "^15.0.3",
+    "next": "^16.0.0",
+    "radix-ui": "^1.8.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "openapi-typescript": "^7.13.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.6.0"
+  }
+}

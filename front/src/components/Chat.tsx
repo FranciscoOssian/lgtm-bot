@@ -1,0 +1,260 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, fmtCost, runStreamUrl, tz } from "@/lib/api";
+import { msgOf } from "@/lib/ui";
+import { useDictation } from "@/lib/dictation";
+import { toMsg, type Conv, type ModelCfg, type Msg, type Question, type RunEvent, type Todo } from "@/lib/types";
+import { motion } from "motion/react";
+import Icon from "./Icons";
+import AgentDots from "./ui/AgentDots";
+import ProgressRing from "./ui/ProgressRing";
+import Tip from "./ui/Tip";
+import Markdown from "./Markdown";
+import SidePanel from "./SidePanel";
+import ToolGroup from "./ToolCard";
+
+const SUGGEST_MAIN = ["What should I focus on today?", "Remind me tomorrow morning to follow up on this", "Keep an eye on this and tell me if something changes", "Draft a reply for me to review"];
+type Decision = "allow" | "allow_session" | "deny";
+
+/** id=null → a new channel is created on first send. main=true → the single continuous thread. */
+export default function Chat({ id, main = false }: { id: string | null; main?: boolean }) {
+  const router = useRouter();
+  const [conv, setConv] = useState<Conv | null>(null);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [models, setModels] = useState<ModelCfg[]>([]);
+  const [modelId, setModelId] = useState<string>("");
+  const [input, setInput] = useState("");
+  const [files, setFiles] = useState<{ name: string; content: string }[]>([]);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [panel, setPanel] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [tick, setTick] = useState(0);
+  const runRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const dict = useDictation(useCallback(() => inputRef.current, []), setInput);
+
+  useEffect(() => { api.get("/api/models").then((m) => setModels(m.filter((x) => x.enabled))).catch(() => {}); }, []);
+  useEffect(() => { const q = matchMedia("(max-width: 800px)"); setMobile(q.matches); const f = () => setMobile(q.matches); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
+
+  const handle = useCallback((ev: RunEvent) => {
+    switch (ev.type) {
+      case "assistant_start":
+        setMsgs((m) => {
+          const fresh: Msg = { id: ev.message_id, role: "assistant", text: "", reasoning: "", tool_calls: [], attachments: [], model: ev.model };
+          return m.some((x) => x.id === ev.message_id) ? m.map((x) => (x.id === ev.message_id ? fresh : x)) : [...m, fresh];
+        }); break;
+      case "text_delta": case "reasoning_delta":
+        setMsgs((m) => { const l = m[m.length - 1]; if (!l || l.role !== "assistant") return m;
+          const c = [...m]; c[c.length - 1] = ev.type === "text_delta" ? { ...l, text: l.text + ev.delta } : { ...l, reasoning: l.reasoning + ev.delta }; return c; }); break;
+      case "tool_call":
+        setMsgs((m) => { const l = m[m.length - 1]; if (!l) return m; const c = [...m];
+          c[c.length - 1] = { ...l, tool_calls: [...l.tool_calls.filter((t) => t.id !== ev.id), { id: ev.id, name: ev.name, args: ev.args }] }; return c; }); break;
+      case "approval_request":
+        setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true } : t)) }))); break;
+      case "tool_result":
+        setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: false, result: ev.result, is_error: ev.is_error, duration_ms: ev.duration_ms } : t)) })));
+        setQuestion((q) => (q && q.id === ev.id ? null : q)); break;
+      case "question_request": setQuestion({ id: ev.id, question: ev.question, options: ev.options }); break;
+      case "usage": setMsgs((m) => m.map((x) => (x.id === ev.message_id ? { ...x, usage: { input: ev.input, output: ev.output, cached: ev.cached, cost: ev.cost, duration_ms: ev.duration_ms } } : x))); break;
+      case "todo_update": setTodos(ev.todos); break;
+      case "workspace_changed": setTick((t) => t + 1); break;
+      case "error": setError(ev.message); break;
+      default: break; // run_start, memory_retrieval, done: nothing to render
+    }
+  }, []);
+
+  const attach = useCallback(async (runId: string, cid: string | null) => {
+    runRef.current = runId; setRunning(true);
+    const ac = new AbortController(); abortRef.current = ac;
+    try {
+      const res = await fetch(runStreamUrl(runId), { signal: ac.signal, cache: "no-store" });
+      if (!res.ok || !res.body) throw new Error("stream unavailable");
+      const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i; while ((i = buf.indexOf("\n\n")) >= 0) {
+          const frame = buf.slice(0, i); buf = buf.slice(i + 2);
+          const line = frame.split("\n").find((l) => l.startsWith("data:")); if (!line) continue;
+          const ev = JSON.parse(line.slice(5)) as RunEvent; handle(ev);
+          if (ev.type === "done") ac.abort();
+        }
+      }
+    } catch (e) { if ((e as Error).name !== "AbortError") setError(msgOf(e)); }
+    setRunning(false); setQuestion(null); runRef.current = null; setTick((t) => t + 1);
+    window.dispatchEvent(new Event("convs-changed"));
+    if (cid) api.get("/api/conversations/{cid}", { path: { cid } }).then((c) => { setMsgs(c.messages.map(toMsg)); setTodos(c.todos ?? []); }).catch(() => {});
+  }, [handle]);
+
+  useEffect(() => {
+    if (!id) return;
+    api.get("/api/conversations/{cid}", { path: { cid: id } }).then((c) => {
+      setConv(c); setMsgs(c.messages.map(toMsg)); setModelId(c.model_config_id ?? ""); setTodos(c.todos ?? []);
+      if (c.active_run_id) attach(c.active_run_id, id);
+    }).catch((e) => setError(msgOf(e)));
+    return () => abortRef.current?.abort();
+  }, [id, attach]);
+
+  // The agent can post here on its own (scheduled work, follow-ups): pick those messages up while the page is open.
+  useEffect(() => {
+    if (!id) return;
+    const t = setInterval(() => {
+      if (runRef.current || document.hidden) return;
+      api.get("/api/conversations/{cid}", { path: { cid: id } }).then((c) => { setMsgs((cur) => (c.messages.length !== cur.length ? c.messages.map(toMsg) : cur)); if (c.active_run_id && !runRef.current) attach(c.active_run_id, id); }).catch(() => {});
+    }, 12000);
+    return () => clearInterval(t);
+  }, [id, attach]);
+
+  useEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [msgs, running, question]);
+
+  const send = async (text = input) => {
+    if ((!text.trim() && !files.length) || running) return;
+    setError(null);
+    if (dict.active) dict.toggle();
+    let cid = id;
+    try {
+      if (!cid) { const c = await api.post("/api/conversations", { json: { model_config_id: modelId || null } }); cid = c.id; }
+      const atts = files; setInput(""); setFiles([]);
+      setMsgs((m) => [...m, { id: "tmp" + Date.now(), role: "user", text, reasoning: "", tool_calls: [], attachments: atts.map((a) => ({ name: a.name })) }]);
+      stick.current = true;
+      const { run_id } = await api.post("/api/conversations/{cid}/messages", { path: { cid }, json: { text, attachments: atts, tz: tz() } });
+      if (!id) { router.replace(`/c/${cid}`); return; } // the new page mounts and re-attaches to the live run
+      attach(run_id, cid);
+    } catch (e) { setError(msgOf(e)); }
+  };
+
+  const stop = () => { if (runRef.current) api.post("/api/runs/{rid}/cancel", { path: { rid: runRef.current } }).catch(() => {}); };
+  const approve = (callId: string, d: Decision) => {
+    if (!runRef.current) return;
+    setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === callId ? { ...t, awaiting: false } : t)) })));
+    api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid: runRef.current, call_id: callId }, json: { decision: d } }).catch((e) => setError(msgOf(e)));
+  };
+  const answer = (a: string) => {
+    if (!question || !runRef.current) return;
+    api.post("/api/runs/{rid}/answers/{call_id}", { path: { rid: runRef.current, call_id: question.id }, json: { answer: a } }).catch((e) => setError(msgOf(e)));
+    setQuestion(null);
+  };
+  const regenerate = async () => {
+    if (!id || running) return;
+    try {
+      const { run_id } = await api.post("/api/conversations/{cid}/regenerate", { path: { cid: id }, query: { tz: tz() } });
+      setMsgs((m) => { let i = m.length - 1; while (i >= 0 && m[i].role !== "user") i--; return m.slice(0, i + 1); }); attach(run_id, id);
+    } catch (e) { setError(msgOf(e)); }
+  };
+  const patchConv = (p: { title?: string; model_config_id?: string | null }) => { if (id) api.patch("/api/conversations/{cid}", { path: { cid: id }, json: p }).catch(() => {}); };
+  const rename = () => { const t = prompt("Channel name", conv?.title ?? ""); if (t && conv) { setConv({ ...conv, title: t }); patchConv({ title: t }); window.dispatchEvent(new Event("convs-changed")); } };
+
+  const pickFiles = async (list: FileList | null) => {
+    if (!list) return;
+    const out = [...files];
+    for (const f of Array.from(list).slice(0, 5)) {
+      if (f.size > 100_000) { setError(`${f.name}: text files up to 100 KB`); continue; }
+      out.push({ name: f.name, content: await f.text() });
+    }
+    setFiles(out.slice(0, 5));
+  };
+
+  const awaiting = !!question || msgs.some((m) => m.tool_calls.some((t) => t.awaiting));
+  const dotState = awaiting ? "waiting" : running ? "working" : "idle";
+  const last = msgs.length ? msgs[msgs.length - 1] : null;
+  const showThinking = running && last?.role === "user";
+  const empty = msgs.length === 0 && !running;
+  const title = main ? "Main thread" : conv?.title ?? "New channel";
+
+  return (
+    <div className="chat">
+      <div className="chatcol">
+        <header className="chathead">
+          <div className="row" style={{ minWidth: 0 }}>
+            <button className="iconbtn mobile-only" aria-label="Open menu" onClick={() => window.dispatchEvent(new Event("open-drawer"))}><Icon n="side" /></button>
+            <AgentDots size={26} state={dotState} />
+            <div className="clip title" onDoubleClick={() => !main && rename()} title={main ? "" : "Double-click to rename"}>{main ? "" : "# "}{title}</div>
+          </div>
+          <div className="row">
+            <select className="sel" aria-label="Model" value={modelId} onChange={(e) => { setModelId(e.target.value); patchConv({ model_config_id: e.target.value || null }); }}>
+              <option value="">Auto model</option>
+              {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+            </select>
+            <Tip label={panel ? "Hide plan and files" : "Plan and files"}>
+              <button className="iconbtn ringbtn" aria-label="Progress and files" aria-pressed={panel} onClick={() => setPanel(!panel)}>
+                <ProgressRing done={todos.filter((t) => t.status === "completed").length} total={todos.length} running={running && todos.length > 0} size={34}><Icon n="list" size={15} /></ProgressRing>
+              </button>
+            </Tip>
+          </div>
+        </header>
+
+        <div className="scroll" ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 80; }}>
+          <div className="thread">
+            {empty && (
+              <div className="hero">
+                <AgentDots size={72} state={dotState} shape="flower" />
+                <h1>{main ? "How can I help?" : "A new channel"}</h1>
+                <p className="muted">{main ? "I remember you, work in the background, and tell you when something needs you." : "One topic, one thread. I keep the context of this channel separate."}
+                  {models.length === 0 && <> <a href="/settings">Connect a model first →</a></>}</p>
+                {main && <div className="chips">{SUGGEST_MAIN.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}</div>}
+              </div>
+            )}
+            {msgs.map((m, idx) => m.role === "user" ? (
+              <motion.div key={m.id} className="umsg" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}><div className="bubble">
+                {m.attachments?.map((a) => <span key={a.name} className="attach"><Icon n="clip" size={14} />{a.name}</span>)}
+                <div className="pre">{m.text}</div>
+              </div></motion.div>
+            ) : (
+              <motion.div key={m.id} className="amsg" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}>
+                {m.model === "background" && <div className="bg-badge"><i />Worked on this in the background</div>}
+                {m.reasoning && <details className="think"><summary>Thinking</summary><div className="pre">{m.reasoning}</div></details>}
+                {m.tool_calls.length > 0 && <ToolGroup calls={m.tool_calls} onApprove={approve} live={running && idx === msgs.length - 1} />}
+                {m.text && <Markdown text={m.text} />}
+                {(m.text || (m.usage?.input ?? 0) > 0) && (
+                  <div className="meta">
+                    {m.text && <button onClick={() => navigator.clipboard.writeText(m.text)}><Icon n="copy" size={14} />Copy</button>}
+                    {idx === msgs.length - 1 && !running && id && m.model !== "background" && <button onClick={regenerate}><Icon n="retry" size={14} />Retry</button>}
+                    {m.usage && (m.usage.input ?? 0) > 0 && <><span>{m.model}</span><span>{m.usage.input} in · {m.usage.output} out{m.usage.cached ? ` · ${m.usage.cached} cached` : ""}</span><span>{fmtCost(m.usage.cost)}</span></>}
+                  </div>
+                )}
+              </motion.div>
+            ))}
+            {showThinking && <div className="amsg"><span className="dots"><i /><i /><i /></span></div>}
+            {question && (
+              <div className="qcard">
+                <p>{question.question}</p>
+                <div className="row wrap">
+                  {question.options.map((o) => <button key={o} className="btn" onClick={() => answer(o)}>{o}</button>)}
+                  <input style={{ flex: 1, minWidth: 160 }} aria-label="Your answer" placeholder="Or type an answer and press Enter" onKeyDown={(e) => { if (e.key === "Enter" && e.currentTarget.value.trim()) answer(e.currentTarget.value.trim()); }} />
+                </div>
+              </div>
+            )}
+            {error && <div className="banner" role="alert">{error}<button onClick={() => setError(null)} aria-label="Dismiss"><Icon n="x" size={14} /></button></div>}
+          </div>
+        </div>
+
+        <div className="composerwrap"><div className="thread">
+          <div className="composer">
+            {files.length > 0 && <div className="row wrap">{files.map((f, i) => <span key={i} className="attach"><Icon n="clip" size={14} />{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" size={12} /></button></span>)}</div>}
+            <textarea rows={1} value={input} aria-label="Message" enterKeyHint="send" placeholder={dict.active ? "Listening…" : main ? "Tell your agent what you need…" : "Message this channel…"}
+              onChange={(e) => { setInput(e.target.value); e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 220) + "px"; }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mobile) { e.preventDefault(); send(); } }} />
+            <div className="row between">
+              <div className="row" style={{ gap: 0 }}>
+                <label className="iconbtn" title="Attach text files" aria-label="Attach text files"><Icon n="clip" /><input type="file" multiple hidden onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} /></label>
+                <button className={"iconbtn" + (dict.active ? " rec" : "")} title="Dictate" aria-label="Dictate" aria-pressed={dict.active} onClick={dict.toggle}><Icon n="mic" /></button>
+                {dict.err && <span className="errtext small">{dict.err}</span>}
+              </div>
+              {running ? <button className="send stop" title="Stop" aria-label="Stop" onClick={stop}><Icon n="stop" size={16} /></button>
+                : <button className="send" title="Send" aria-label="Send" disabled={!input.trim() && !files.length} onClick={() => send()}><Icon n="up" size={18} /></button>}
+            </div>
+          </div>
+        </div></div>
+      </div>
+      <SidePanel open={panel} todos={todos} tick={tick} sheet={mobile} onClose={() => setPanel(false)} />
+    </div>
+  );
+}

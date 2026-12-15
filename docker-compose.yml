@@ -1,0 +1,45 @@
+# One command: ./setup.sh && docker compose up -d --build     (Fedora/Podman: podman compose up -d --build)
+# Everything listens on 127.0.0.1 only. Open http://localhost:3000
+services:
+  db:
+    profiles: ["local"]                  # skipped when you use an external database (see README → "External Postgres")
+    image: pgvector/pgvector:pg16        # plain postgres:16 also works; pgvector is the planned upgrade path
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agent
+      POSTGRES_PASSWORD: agent           # not published outside the compose network
+      POSTGRES_DB: agent
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  back:
+    build: ./back
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy, required: false }
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://agent:agent@db:5432/agent}
+      SECRET_KEY: ${SECRET_KEY:?run ./setup.sh first}
+      API_KEY: ${API_KEY:?run ./setup.sh first}
+      FRONTEND_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      WORKSPACE_DIR: /data/workspace
+    ports: ["127.0.0.1:8000:8000"]       # published only for dictation (WebSocket); the API itself needs the key
+    volumes:
+      - workspace:/data/workspace        # named volume: no SELinux/uid problems on Fedora. To use a host folder instead: "./workspace:/data/workspace:z" (and chown it to uid 10001, or use podman's :U)
+
+  front:
+    build: ./front
+    restart: unless-stopped
+    depends_on: [back]
+    environment:
+      BACKEND_URL: http://back:8000
+      BACKEND_API_KEY: ${API_KEY:?run ./setup.sh first}
+    ports: ["127.0.0.1:3000:3000"]
+
+volumes:
+  pgdata:
+  workspace:

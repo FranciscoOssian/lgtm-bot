@@ -1,0 +1,514 @@
+"""The public API contract. Every route declares one of these as `response_model`; `docs/api/openapi.v1.json` is generated from them
+(`python scripts/export_openapi.py`) and the front-end generates its TypeScript types from that snapshot. Change a shape here ⇒ regenerate the
+snapshot ⇒ the front-end diff shows exactly what to adapt. JSON is snake_case; timestamps are ISO-8601 strings; ids are opaque strings."""
+from typing import Annotated, Any, Literal, Union
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+
+class Ok(BaseModel):
+    ok: bool = True
+
+
+class Accepted(BaseModel):
+    accepted: bool
+
+
+# ----------------------------------------------------------------- conversations & messages
+class Todo(BaseModel):
+    content: str
+    status: Literal["pending", "in_progress", "completed"]
+
+
+class ConversationOut(BaseModel):
+    id: str
+    title: str
+    kind: Literal["main", "chat", "task"] = Field(description="main = the single continuous thread; chat = a channel; task = a scheduled run's trace")
+    pinned: bool
+    model_config_id: str | None
+    updated_at: str
+    todos: list[Todo] = []
+
+
+class ToolCallOut(BaseModel):
+    id: str
+    name: str
+    args: dict[str, Any] = {}
+    result: str | None = None
+    is_error: bool | None = None
+    status: str | None = None
+    duration_ms: int | None = None
+
+
+class AttachmentRef(BaseModel):
+    name: str | None = None
+
+
+class MessageUsage(BaseModel):
+    input: int = 0
+    output: int = 0
+    cached: int = 0
+    cost: float = 0
+    duration_ms: int = 0
+
+
+class MessageOut(BaseModel):
+    id: str
+    role: Literal["user", "assistant"]
+    text: str
+    reasoning: str = ""
+    tool_calls: list[ToolCallOut] = []
+    attachments: list[AttachmentRef] = []
+    usage: MessageUsage | None = None
+    model: str | None = Field(None, description="Label of the model that wrote it; the literal 'background' marks messages the agent posted on its own (scheduled work, follow-ups)")
+    created_at: str
+
+
+class ConversationDetail(ConversationOut):
+    summary: str = ""
+    messages: list[MessageOut]
+    active_run_id: str | None = None
+
+
+class RunStarted(BaseModel):
+    run_id: str
+
+
+class MainThread(BaseModel):
+    id: str
+
+
+# ----------------------------------------------------------------- providers, models, config
+class ProviderOut(BaseModel):
+    id: str
+    name: str
+    kind: Literal["openai", "anthropic"]
+    base_url: str
+    key_hint: str = Field(description="Masked key (••••1234). The real key is never returned.")
+    enabled: bool
+
+
+class PresetOut(BaseModel):
+    name: str
+    kind: Literal["openai", "anthropic"]
+    base_url: str
+    hint: str = ""
+
+
+class ModelOut(BaseModel):
+    id: str
+    provider_id: str
+    model_id: str
+    label: str
+    tier: Literal["light", "default", "complex"]
+    context_window: int
+    price_in: float = Field(description="USD per 1M input tokens")
+    price_out: float
+    price_cached: float
+    supports_tools: bool
+    max_output: int
+    params: dict[str, Any] = {}
+    enabled: bool
+
+
+class ModelTestResult(BaseModel):
+    ok: bool
+    reply: str | None = None
+    error: str | None = None
+
+
+RuleValue = Literal["allow", "ask", "block"]
+
+
+class RulesConfig(BaseModel):
+    """Global autonomy rules. allow = do it, ask = approval (in the chat, or in the Inbox for unattended runs), block = never (tool hidden)."""
+    files_read: RuleValue = "allow"
+    files_write: RuleValue = "ask"
+    commands: RuleValue = "ask"
+    web: RuleValue = "allow"
+    connectors_read: RuleValue = "allow"
+    connectors_write: RuleValue = "ask"
+    schedule: RuleValue = "allow"
+
+
+class AgentConfig(BaseModel):
+    paused: bool = False
+    name: str = Field("", max_length=40)
+
+
+class RolesConfig(BaseModel):
+    chat: str | None = None
+    reasoning: str | None = None
+    extraction: str | None = None
+    summarization: str | None = None
+    embedding: str | None = None
+
+
+class RoutingConfig(BaseModel):
+    auto: bool = False
+
+
+class SttConfigOut(BaseModel):
+    provider: str = "deepgram"
+    language: str = "pt-BR"
+    model: str = "nova-3"
+    key_hint: str = ""
+
+
+class SttConfigIn(BaseModel):
+    provider: str = "deepgram"
+    language: str = Field("pt-BR", max_length=12)
+    model: str = Field("nova-3", max_length=40)
+    api_key: str | None = Field(None, description="Omit to keep the stored key")
+
+
+class SttTicket(BaseModel):
+    ticket: str = Field(description="Single-use, 60 s. Pass as ?ticket= to WS /ws/stt")
+
+
+# ----------------------------------------------------------------- memory
+class MemoryOut(BaseModel):
+    id: str
+    kind: str
+    text: str
+    project: str | None
+    source: str
+    embedded: bool
+    invalidated: bool
+    created_at: str
+    score: float | None = Field(None, description="Only present on search results")
+
+
+class Reembedded(BaseModel):
+    embedded: int
+
+
+# ----------------------------------------------------------------- tasks
+TriggerType = Literal["manual", "once", "cron", "interval", "event", "condition"]
+
+
+class TaskOut(BaseModel):
+    id: str
+    title: str
+    prompt: str
+    trigger_type: TriggerType
+    cron: str | None
+    interval_seconds: int | None
+    run_at: str | None
+    next_run_at: str | None
+    enabled: bool
+    status: Literal["pending", "running", "completed", "failed", "paused", "cancelled"]
+    timezone: str
+    deliver: Literal["inbox", "main"]
+    max_iterations: int
+    token_budget: int
+    model_config_id: str | None
+    failures: int
+    last_run_at: str | None
+    created_at: str
+    webhook_path: str | None = Field(None, description="Only for trigger_type=event. Relative to the backend root; contains the secret token")
+
+
+class TaskRunOut(BaseModel):
+    id: str
+    status: str = Field(description="running | waiting_for_approval | completed | failed | cancelled")
+    output: str
+    error: str | None
+    conversation_id: str | None
+    usage: dict[str, Any] = {}
+    started_at: str
+    finished_at: str | None
+
+
+class Started(BaseModel):
+    started: bool
+
+
+# ----------------------------------------------------------------- activity, usage, notifications
+class EventOut(BaseModel):
+    id: int
+    ts: str
+    scope_type: str
+    scope_id: str | None
+    type: str
+    payload: dict[str, Any] = {}
+
+
+class UsageByModel(BaseModel):
+    provider: str
+    model: str
+    purpose: str
+    calls: int
+    input: int
+    output: int
+    cached: int
+    cost: float
+    avg_ms: int
+
+
+class UsageByDay(BaseModel):
+    day: str
+    tokens: int
+    cost: float
+
+
+class UsageRecent(BaseModel):
+    ts: str
+    model: str
+    purpose: str
+    input: int
+    output: int
+    cached: int
+    cost: float
+    duration_ms: int
+
+
+class UsageSummary(BaseModel):
+    by_model: list[UsageByModel]
+    by_day: list[UsageByDay]
+    recent: list[UsageRecent]
+
+
+class NotificationOut(BaseModel):
+    id: str
+    ts: str
+    title: str
+    body: str
+    link: str | None
+    read: bool
+
+
+# ----------------------------------------------------------------- MCP connectors
+class CatalogEntry(BaseModel):
+    id: str
+    name: str
+    category: str
+    description: str
+    transport: Literal["stdio", "http"]
+    command: str | None = None
+    args: list[str] = []
+    url: str | None = None
+    env: list[str] = Field([], description="Names of environment variables / headers the user must provide")
+    auth: Literal["none", "api_key", "oauth", "oauth_client"]
+    verified: bool = Field(description="False = the connection command was not tested by the maintainers")
+    installed: str | None = Field(None, description="Status of the installed server, if any")
+
+
+class McpCatalog(BaseModel):
+    note: str
+    entries: list[CatalogEntry]
+
+
+class RegistryPackage(BaseModel):
+    registry: str | None = None
+    id: str | None = None
+
+
+class RegistryServer(BaseModel):
+    name: str | None
+    description: str
+    version: str | None
+    remotes: list[str | None]
+    packages: list[RegistryPackage]
+    repository: str | None
+
+
+class McpToolInfo(BaseModel):
+    name: str
+    description: str
+    readonly: bool = False
+
+
+class McpServerOut(BaseModel):
+    id: str
+    slug: str
+    name: str
+    description: str
+    transport: Literal["stdio", "http"]
+    command: str | None
+    args: list[str]
+    url: str | None
+    env_keys: list[str] = Field(description="Names only; values are encrypted and never returned")
+    enabled: bool
+    status: Literal["configured", "connected", "disconnected", "error"]
+    last_error: str | None
+    tools: list[McpToolInfo]
+    tool_policy: dict[str, Literal["allow", "ask", "deny"]]
+    catalog_id: str | None
+
+
+# ----------------------------------------------------------------- home / inbox / files
+class PendingApproval(BaseModel):
+    id: str = Field(description="call id; use with POST /runs/{run_id}/approvals/{id}")
+    run_id: str
+    conversation_id: str
+    name: str
+    args: str = Field(description="JSON text, truncated")
+    unattended: bool
+    ts: float = Field(description="Unix seconds")
+    title: str
+    where: str = Field(description="App route that opens the conversation")
+
+
+class RunningNow(BaseModel):
+    run_id: str
+    conversation_id: str
+    headless: bool
+    title: str
+
+
+class UpcomingTask(BaseModel):
+    id: str
+    title: str
+    next_run_at: str
+    trigger_type: TriggerType
+
+
+class BriefLatest(BaseModel):
+    text: str
+    at: str
+
+
+class BriefState(BaseModel):
+    enabled: bool
+    id: str | None
+    latest: BriefLatest | None
+
+
+class HomeUpdate(BaseModel):
+    id: str
+    ts: str
+    title: str
+    body: str
+    link: str | None
+    read: bool
+
+
+class HomeOut(BaseModel):
+    paused: bool
+    main_id: str
+    running: list[RunningNow]
+    pending_approvals: int
+    unread: int
+    upcoming: list[UpcomingTask]
+    brief: BriefState
+    updates: list[HomeUpdate]
+
+
+class FileEntry(BaseModel):
+    path: str
+    dir: bool
+    size: int
+    mtime: float
+
+
+class FileContent(BaseModel):
+    path: str
+    size: int
+    binary: bool
+    truncated: bool = False
+    text: str
+
+
+# ----------------------------------------------------------------- SSE: GET /runs/{run_id}/stream  (text/event-stream, one JSON object per `data:` line)
+class _Ev(BaseModel):
+    i: int | None = Field(None, description="Sequence number; resume with ?from=<i+1>")
+
+
+class RunStart(_Ev):
+    type: Literal["run_start"]
+    run_id: str
+    model: str
+    routing: dict[str, Any]
+
+
+class MemoryRetrieval(_Ev):
+    type: Literal["memory_retrieval"]
+    count: int
+
+
+class AssistantStart(_Ev):
+    type: Literal["assistant_start"]
+    message_id: str
+    model: str
+
+
+class TextDelta(_Ev):
+    type: Literal["text_delta"]
+    delta: str
+
+
+class ReasoningDelta(_Ev):
+    type: Literal["reasoning_delta"]
+    delta: str
+
+
+class ToolCallEv(_Ev):
+    type: Literal["tool_call"]
+    id: str
+    name: str
+    args: dict[str, Any]
+
+
+class ApprovalRequest(_Ev):
+    type: Literal["approval_request"]
+    id: str
+    name: str
+    args: dict[str, Any]
+    access: str
+
+
+class QuestionRequest(_Ev):
+    type: Literal["question_request"]
+    id: str
+    question: str
+    options: list[str]
+
+
+class ToolResult(_Ev):
+    type: Literal["tool_result"]
+    id: str
+    result: str
+    is_error: bool
+    duration_ms: int
+
+
+class UsageEv(_Ev):
+    type: Literal["usage"]
+    message_id: str
+    input: int
+    output: int
+    cached: int
+    cost: float
+    duration_ms: int
+
+
+class TodoUpdate(_Ev):
+    type: Literal["todo_update"]
+    todos: list[Todo]
+
+
+class WorkspaceChanged(_Ev):
+    type: Literal["workspace_changed"]
+
+
+class ErrorEv(_Ev):
+    type: Literal["error"]
+    message: str
+
+
+class RunUsage(BaseModel):
+    input: int = 0
+    output: int = 0
+    cost: float = 0
+    calls: int = 0
+
+
+class Done(_Ev):
+    type: Literal["done"]
+    stop_reason: Literal["completed", "cancelled", "error", "max_iterations", "timeout", "budget"] | str
+    usage: RunUsage
+
+
+RunEvent = Annotated[Union[RunStart, MemoryRetrieval, AssistantStart, TextDelta, ReasoningDelta, ToolCallEv, ApprovalRequest, QuestionRequest,
+                           ToolResult, UsageEv, TodoUpdate, WorkspaceChanged, ErrorEv, Done], Field(discriminator="type")]
+RUN_EVENT_ADAPTER = TypeAdapter(RunEvent)

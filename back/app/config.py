@@ -1,0 +1,53 @@
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    database_url: str = "postgresql+asyncpg://agent:agent@127.0.0.1:5432/agent"
+    secret_key: str = "change-me"
+    api_key: str = "change-me"
+    frontend_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    workspace_dir: str = "./workspace"
+    embedded_worker: bool = True
+    # harness defaults (overridable per run / per task)
+    max_iterations: int = 25
+    run_timeout_s: int = 900
+    run_token_budget: int = 400_000
+    history_token_budget: int = 24_000
+    tool_timeout_s: int = 60
+    tool_output_limit: int = 20_000
+
+    @field_validator("database_url")
+    @classmethod
+    def _normalize_db_url(cls, v: str) -> str:
+        """Accept the URL exactly as Neon/Supabase/etc. show it (postgres://…?sslmode=require) and adapt it for asyncpg."""
+        u = urlsplit(v.strip())
+        scheme = "postgresql+asyncpg" if u.scheme in ("postgres", "postgresql") else u.scheme
+        q = []
+        for k, val in parse_qsl(u.query):
+            if k == "sslmode":
+                q.append(("ssl", val))
+            elif k in ("channel_binding", "options", "application_name"):
+                continue  # unsupported by asyncpg as URL parameters
+            else:
+                q.append((k, val))
+        return urlunsplit((scheme, u.netloc, u.path, urlencode(q), ""))
+
+    @property
+    def origins(self) -> list[str]:
+        return [o.strip() for o in self.frontend_origins.split(",") if o.strip()]
+
+    @property
+    def workspace(self) -> Path:
+        p = Path(self.workspace_dir).expanduser().resolve()
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

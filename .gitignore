@@ -1,0 +1,11 @@
+.env
+.env.local
+node_modules/
+.next/
+__pycache__/
+*.pyc
+workspace/
+*.tsbuildinfo
+next-env.d.ts
+front/tools/verify/out/
+docs/api/openapi.v1.previous.json

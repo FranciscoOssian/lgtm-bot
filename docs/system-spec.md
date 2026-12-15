@@ -1,0 +1,521 @@
+# System Specification — Personal AI Agent
+
+**Status:** Initial Draft  
+**Architecture:** Modular Monolith / Separated Frontend and Backend  
+**Frontend:** Next.js + TypeScript  
+**BFF:** Next.js Route Handlers  
+**Backend:** Python  
+**Deployment:** Self-hosted PoC
+
+## 1. Architectural Overview
+
+The system consists of three primary layers:
+
+1. Frontend and Backend-for-Frontend (Next.js).
+2. Python Agent Backend.
+3. External AI Providers and Integrations.
+
+The Python backend owns agent execution, memory operations, tool orchestration, scheduling, and background processing.
+
+The Next.js application provides the user interface and acts as the BFF.
+
+The backend must remain operational independently of the frontend lifecycle.
+
+## 2. Technology Stack
+
+### Frontend
+- Next.js
+- React
+- TypeScript
+- Next.js Route Handlers
+- Server-Sent Events (SSE) or an appropriate streaming transport.
+
+### Backend
+- Python
+- FastAPI (proposed HTTP framework).
+- Async execution where appropriate.
+- Pydantic for data validation.
+- LangGraph as an optional orchestration framework.
+
+### AI Integration
+- OpenAI-compatible API clients.
+- Anthropic API integration.
+- Provider-specific adapters.
+- Streaming model responses.
+
+### Persistence
+- Persistent database for conversations, memories, tasks, configurations, and execution history.
+- Storage abstraction to avoid coupling business logic to a specific database.
+- PostgreSQL is a candidate for the primary database.
+- SQLite may be considered for a lightweight initial setup.
+
+### Background Execution
+- Independent scheduler.
+- Persistent task execution.
+- Background workers.
+- Retry and recovery mechanisms.
+
+## 3. High-Level Architecture
+
+### 3.1 Frontend and BFF
+
+Responsibilities:
+- Render the assistant interface.
+- Manage conversation interactions.
+- Stream model responses.
+- Stream audio to the backend.
+- Manage provider configuration.
+- Manage MCP integrations.
+- Display memories and tasks.
+- Display agent activity and execution metrics.
+
+The BFF should act as a boundary between the browser and the Python backend.
+
+Provider API keys and integration credentials must never be exposed to browser code.
+
+### 3.2 Python Backend
+
+The backend owns the application domain and agent runtime.
+
+Proposed modules:
+
+- API Layer
+- Agent Runtime
+- Agent Harness
+- Context Manager
+- Memory System
+- Model Provider Registry
+- Model Router
+- Tool Registry
+- MCP Integration Manager
+- Task Manager
+- Scheduler
+- Background Worker
+- Voice Processing
+- Observability and Cost Tracking
+- Persistence Layer
+
+Modules should have explicit responsibilities and well-defined interfaces.
+
+## 4. Agent Architecture
+
+The system must implement one primary conversational agent.
+
+The agent is responsible for understanding user requests, determining the appropriate execution strategy, selecting tools, and producing responses.
+
+The architecture must separate the agent's reasoning from the infrastructure responsible for executing and controlling it.
+
+### 4.1 Agent Runtime
+
+The runtime manages:
+- Conversation lifecycle.
+- Model interactions.
+- Tool execution.
+- Context construction.
+- Execution state.
+- Interruptions.
+- Streaming.
+- Task continuation.
+
+The runtime should support synchronous interactions and long-running autonomous executions.
+
+### 4.2 Agent Harness
+
+The harness is a critical architectural component.
+
+It provides the control layer around the language model and prevents the system from relying on unrestricted model behavior.
+
+Responsibilities:
+
+- System instructions and behavioral policies.
+- Request classification.
+- Context assembly.
+- Memory retrieval.
+- Tool discovery and selection.
+- Tool permission enforcement.
+- Execution loop management.
+- Iteration limits.
+- Timeouts.
+- Token and cost budgets.
+- Error handling.
+- Retry policies.
+- Execution checkpoints.
+- Cancellation and interruption.
+- Output validation.
+- Execution traces.
+
+The harness must support different execution modes without creating separate conversational agents.
+
+### 4.3 Execution Loop
+
+A typical execution cycle:
+
+1. Receive the user request or scheduled event.
+2. Load the relevant conversation and task state.
+3. Classify the request and determine its execution mode.
+4. Retrieve relevant memories and context.
+5. Select the appropriate model.
+6. Construct the minimum sufficient prompt.
+7. Request model inference.
+8. Inspect the model response.
+9. Execute authorized tool calls when necessary.
+10. Return tool results to the model when further reasoning is needed.
+11. Repeat within configured limits.
+12. Validate the final response.
+13. Persist relevant results and state changes.
+14. Return the result or notify the user.
+
+The execution loop must have configurable limits for iterations, time, and token consumption.
+
+The model must not be allowed to execute arbitrary tools without runtime validation.
+
+## 5. Context Engineering and Token Optimization
+
+Token efficiency is a first-class system requirement.
+
+The system must avoid repeatedly transmitting unnecessary historical information.
+
+### 5.1 Context Assembly
+
+Context should be assembled dynamically from:
+
+- System instructions.
+- Current user message.
+- Recent conversation messages.
+- Relevant conversation summaries.
+- Relevant persistent memories.
+- Active task information.
+- Available tool descriptions.
+- Relevant project context.
+
+Only information required for the current execution should be included.
+
+### 5.2 Context Management
+
+Implement:
+- Conversation summarization.
+- Context window management.
+- Memory retrieval.
+- Deduplication of retrieved information.
+- Tool description filtering.
+- Dynamic context selection.
+- Configurable context budgets.
+
+### 5.3 Tool Optimization
+
+MCP tool descriptions can consume significant context.
+
+The system should avoid exposing every available tool to the model on every request.
+
+Instead, implement tool discovery and selective tool exposure.
+
+The harness should identify relevant integrations and retrieve their tool definitions only when needed.
+
+### 5.4 Model Routing
+
+Model selection should consider:
+
+- Task complexity.
+- Required capabilities.
+- Provider availability.
+- User configuration.
+- Estimated cost.
+- Context window requirements.
+
+The user must retain control over model selection.
+
+Automatic routing must be optional and observable.
+
+### 5.5 Cost Observability
+
+Record, when available:
+- Provider.
+- Model.
+- Input tokens.
+- Output tokens.
+- Cached tokens.
+- Estimated cost.
+- Execution duration.
+- Number of model calls.
+- Tool calls.
+- Task identifier.
+
+Never assume that different providers report token usage or pricing identically.
+
+## 6. Memory Architecture
+
+Memory must be independent of any specific language model.
+
+Proposed memory categories:
+
+1. Profile Memory: Stable user preferences and information.
+2. Episodic Memory: Relevant events and past interactions.
+3. Semantic Memory: Facts and knowledge learned over time.
+4. Project Memory: Project-specific context, goals, and decisions.
+5. Procedural Memory: Reusable workflows and established ways of working.
+
+### 6.1 Memory Lifecycle
+
+1. Identify potentially relevant information.
+2. Extract candidate memories.
+3. Validate and normalize the information.
+4. Detect duplicates and conflicts.
+5. Persist approved memories.
+6. Retrieve relevant memories during future executions.
+7. Update or invalidate outdated memories.
+
+Memory extraction should not require a large model call after every message.
+
+Use lightweight processing, batching, and deferred consolidation where appropriate.
+
+### 6.2 Memory Retrieval
+
+Use a combination of:
+- Structured database queries.
+- Metadata filtering.
+- Keyword retrieval.
+- Semantic retrieval when justified.
+
+The architecture must not require vector search for every memory operation.
+
+The final retrieval strategy remains configurable.
+
+## 7. Model Provider Abstraction
+
+Create a provider-independent interface.
+
+Proposed components:
+
+- Provider Registry
+- Model Registry
+- Provider Adapter
+- Model Configuration
+- Model Capabilities
+- Usage Metadata
+
+Provider adapters must normalize common operations while preserving access to provider-specific capabilities.
+
+Support:
+- Chat completions.
+- Streaming.
+- Tool calling.
+- Structured output where supported.
+- Model metadata.
+- Usage information.
+
+OpenAI-compatible providers should be supported through a configurable base URL and credentials.
+
+Anthropic must have a dedicated adapter where compatibility layers are insufficient.
+
+Changing providers must not require migrating conversations or memories.
+
+## 8. MCP Integration Architecture
+
+MCP should be implemented through a dedicated integration manager.
+
+Responsibilities:
+- Discover configured MCP servers.
+- Establish connections.
+- Handle authentication.
+- Retrieve server capabilities.
+- Discover available tools.
+- Expose selected tools to the agent.
+- Execute tool calls.
+- Normalize results.
+- Handle connection failures.
+- Support disconnection and revocation.
+
+### 8.1 MCP Catalog
+
+The frontend should provide a directory of available integrations.
+
+The catalog must distinguish between:
+- Discoverable integrations.
+- Configured integrations.
+- Connected integrations.
+- Disconnected integrations.
+
+An integration definition should describe its connection method, authentication requirements, capabilities, and configuration parameters.
+
+A catalog entry is not automatically a trusted server.
+
+### 8.2 MCP Security
+
+Treat MCP tools and their results as untrusted external inputs.
+
+Implement:
+- Explicit connection approval.
+- Credential isolation.
+- Per-integration permissions.
+- Tool-level authorization.
+- Execution timeouts.
+- Output size limits.
+- Audit logs.
+- Explicit approval for sensitive actions.
+
+Avoid exposing secrets to the model whenever possible.
+
+## 9. Task and Background Execution
+
+Long-running tasks must be independent of HTTP request lifetimes.
+
+A task should have persistent state.
+
+Proposed states:
+
+- Pending
+- Running
+- Waiting for Approval
+- Paused
+- Completed
+- Failed
+- Cancelled
+
+Persist execution checkpoints so that interrupted tasks can be resumed safely.
+
+Implement idempotency where repeated execution could cause duplicate external actions.
+
+The scheduler must support one-time and recurring executions.
+
+Scheduled tasks must be processed by an independent background component.
+
+## 10. Trigger System
+
+Implement a trigger abstraction.
+
+Initial trigger types:
+
+- Manual Trigger
+- Scheduled Trigger
+- Interval Trigger
+- Event Trigger
+- Condition Trigger
+
+Triggers should produce standardized execution requests for the agent runtime.
+
+The scheduler must not directly implement agent reasoning.
+
+Its responsibility is to determine when an execution should start.
+
+## 11. Voice Processing
+
+Audio must be streamed from the frontend to the backend.
+
+The backend should forward audio to a configurable external speech recognition service.
+
+Responsibilities:
+- Audio stream management.
+- Incremental transcription.
+- Partial transcription events.
+- Final transcription.
+- Error handling.
+- Provider configuration.
+
+The architecture must allow different speech recognition providers without changing the frontend's core behavior.
+
+The initial objective is transcription into the message input, not a complete real-time voice conversation system.
+
+## 12. Persistence Model
+
+The persistence layer should support the following entities:
+
+- Conversation
+- Message
+- Memory
+- Memory Relationship
+- Project
+- Task
+- Task Execution
+- Scheduled Trigger
+- Provider Configuration
+- Model Configuration
+- MCP Server Configuration
+- Tool Execution
+- Execution Trace
+- Usage Record
+
+Credentials must be stored separately from ordinary application records, encrypted at rest where persisted.
+
+Database configuration must remain outside the browser and must not be exposed through arbitrary connection strings in the public interface.
+
+## 13. Observability
+
+The system must provide visibility into agent execution.
+
+Record:
+- Execution lifecycle.
+- Model calls.
+- Tool calls.
+- Memory retrieval.
+- Context construction.
+- Token consumption.
+- Failures.
+- Retries.
+- Execution duration.
+- Background activity.
+
+The frontend should expose an activity timeline that allows the user to understand what the assistant is doing.
+
+Sensitive credentials and private payloads must not be written to logs.
+
+## 14. Reliability and Safety
+
+Implement:
+- Execution timeouts.
+- Iteration limits.
+- Retry policies.
+- Persistent execution state.
+- Graceful shutdown.
+- Task cancellation.
+- Idempotency.
+- Tool permission checks.
+- Human approval gates.
+- Error isolation.
+
+Proactive execution must be bounded by configurable schedules and budgets.
+
+The assistant should not repeatedly initiate unnecessary background work.
+
+## 15. Architectural Constraints
+
+- One primary user.
+- One primary conversational agent.
+- No agent-to-agent conversational architecture.
+- External AI providers only in the initial implementation.
+- No mandatory dependency on LangGraph.
+- No mandatory dependency on LangFlow.
+- MCP as the primary external tool integration protocol.
+- Next.js must not own long-running background execution.
+- The Python backend must own persistent agent execution.
+- Provider changes must not affect persistent application data.
+- Memory and conversation persistence must be model-independent.
+
+## 16. Quality Attributes
+
+Priority order:
+
+1. Token efficiency.
+2. Response quality.
+3. Execution reliability.
+4. Memory retrieval accuracy.
+5. Provider independence.
+6. Extensibility.
+7. Security.
+8. Maintainability.
+
+## 17. Initial Implementation Boundaries
+
+The first implementation should prioritize:
+
+1. Working conversational agent.
+2. Provider configuration and model switching.
+3. Persistent conversation history.
+4. Basic structured memory.
+5. Agent harness and tool execution loop.
+6. MCP connection and tool execution.
+7. Persistent background task execution.
+8. Scheduled triggers.
+9. Activity and token usage visibility.
+10. Streaming voice transcription.
+
+Advanced autonomous planning, complex monitoring, and extensive proactive behavior should be added incrementally after the core runtime is reliable.

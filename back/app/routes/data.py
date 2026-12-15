@@ -1,0 +1,413 @@
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Literal
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from ..config import get_settings
+from ..db import get_session
+from ..memory import reembed_all, save_memory, search_memory
+from ..models import Conversation, Event, McpServer, Memory, Notification, Task, TaskRun, Usage
+from ..scheduler import compute_next, run_task
+from ..schemas import (BriefState, CatalogEntry, EventOut, HomeOut, McpCatalog, McpServerOut, MemoryOut, NotificationOut, Ok, PendingApproval, Reembedded,
+                       RegistryServer, SttTicket, Started, TaskOut, TaskRunOut, UsageSummary)
+from ..security import encrypt_json, mint_ticket
+from ..tools import mcp_client
+
+r = APIRouter()
+CATALOG = json.loads((Path(__file__).parent.parent / "tools" / "catalog.json").read_text("utf-8"))
+
+
+# ------------------------------------------------------------ memory
+class MemIn(BaseModel):
+    text: str = Field(max_length=2000)
+    kind: str = "semantic"
+    project: str | None = None
+
+
+def mem_out(m: Memory) -> dict:
+    return {"id": m.id, "kind": m.kind, "text": m.text, "project": m.project, "source": m.source, "embedded": bool(m.embedding),
+            "invalidated": bool(m.invalidated_at), "created_at": m.created_at.isoformat()}
+
+
+@r.get("/memories", response_model=list[MemoryOut], summary="List or search memories (mode: hybrid|keyword|semantic)")
+async def list_memories(q: str | None = None, mode: Literal["hybrid", "keyword", "semantic"] = "hybrid", kind: str | None = None, include_invalid: bool = False, s: AsyncSession = Depends(get_session)):
+    if q:
+        hits = await search_memory(s, q, mode, 30, kind)
+        rows = [await s.get(Memory, h["id"]) for h in hits]
+        return [mem_out(m) | {"score": h["score"]} for m, h in zip(rows, hits) if m]
+    stmt = select(Memory).order_by(Memory.updated_at.desc()).limit(300)
+    if not include_invalid:
+        stmt = stmt.where(Memory.invalidated_at.is_(None))
+    if kind:
+        stmt = stmt.where(Memory.kind == kind)
+    return [mem_out(m) for m in (await s.execute(stmt)).scalars()]
+
+
+@r.post("/memories", response_model=MemoryOut)
+async def create_memory(b: MemIn, s: AsyncSession = Depends(get_session)):
+    m, _ = await save_memory(s, b.text, b.kind, b.project, "user")
+    return mem_out(m)
+
+
+@r.put("/memories/{mid}", response_model=MemoryOut)
+async def edit_memory(mid: str, b: MemIn, s: AsyncSession = Depends(get_session)):
+    m = await s.get(Memory, mid)
+    if not m:
+        raise HTTPException(404)
+    m.text, m.kind, m.project, m.embedding, m.embedding_model, m.invalidated_at = b.text, b.kind, b.project, None, None, None
+    await s.commit()
+    return mem_out(m)
+
+
+@r.delete("/memories/{mid}", response_model=Ok)
+async def delete_memory(mid: str, s: AsyncSession = Depends(get_session)):
+    m = await s.get(Memory, mid)
+    if m:
+        await s.delete(m)
+        await s.commit()
+    return {"ok": True}
+
+
+@r.post("/memories/reembed", response_model=Reembedded)
+async def reembed(s: AsyncSession = Depends(get_session)):
+    return {"embedded": await reembed_all(s)}
+
+
+# ------------------------------------------------------------ tasks
+class TaskIn(BaseModel):
+    title: str = Field(max_length=120)
+    prompt: str = Field(max_length=20_000)
+    trigger_type: Literal["manual", "once", "cron", "interval", "event", "condition"] = "manual"
+    cron: str | None = None
+    interval_seconds: int | None = None
+    run_at: datetime | None = None
+    timezone: str = "UTC"
+    deliver: Literal["inbox", "main"] = "inbox"
+    max_iterations: int = Field(15, ge=1, le=50)
+    token_budget: int = Field(150_000, ge=1000, le=2_000_000)
+    model_config_id: str | None = None
+    enabled: bool = True
+
+
+def task_out(t: Task) -> dict:
+    d = {c.name: getattr(t, c.name) for c in Task.__table__.columns if c.name != "hook_token"}
+    for k in ("run_at", "next_run_at", "last_run_at", "created_at"):
+        d[k] = d[k].isoformat() if d[k] else None
+    if t.trigger_type == "event":
+        d["webhook_path"] = f"/hooks/{t.id}?token={t.hook_token}"
+    return d
+
+
+def _apply(t: Task, b: TaskIn) -> None:
+    for k, v in b.model_dump().items():
+        setattr(t, k, v)
+    if t.run_at and t.run_at.tzinfo is None:
+        t.run_at = t.run_at.replace(tzinfo=timezone.utc)
+    try:
+        t.next_run_at = compute_next(t) if t.enabled else None
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@r.get("/tasks", response_model=list[TaskOut])
+async def list_tasks(s: AsyncSession = Depends(get_session)):
+    return [task_out(t) for t in (await s.execute(select(Task).order_by(Task.created_at.desc()))).scalars()]
+
+
+@r.post("/tasks", response_model=TaskOut)
+async def create_task(b: TaskIn, s: AsyncSession = Depends(get_session)):
+    t = Task(title=b.title, prompt=b.prompt)
+    _apply(t, b)
+    s.add(t)
+    await s.commit()
+    return task_out(t)
+
+
+@r.put("/tasks/{tid}", response_model=TaskOut)
+async def update_task(tid: str, b: TaskIn, s: AsyncSession = Depends(get_session)):
+    t = await s.get(Task, tid)
+    if not t:
+        raise HTTPException(404)
+    _apply(t, b)
+    if t.enabled and t.status in ("paused", "failed"):
+        t.status, t.failures = "pending", 0
+    if not t.enabled:
+        t.status = "paused"
+    await s.commit()
+    return task_out(t)
+
+
+@r.delete("/tasks/{tid}", response_model=Ok)
+async def delete_task(tid: str, s: AsyncSession = Depends(get_session)):
+    t = await s.get(Task, tid)
+    if t:
+        await s.delete(t)
+        await s.commit()
+    return {"ok": True}
+
+
+@r.post("/tasks/{tid}/run", response_model=Started, summary="Run now")
+async def run_now(tid: str, s: AsyncSession = Depends(get_session)):
+    import asyncio
+    t = await s.get(Task, tid)
+    if not t:
+        raise HTTPException(404)
+    if t.status == "running":
+        raise HTTPException(409, "already running")
+    asyncio.create_task(run_task(tid, "manual"))
+    return {"started": True}
+
+
+@r.get("/tasks/{tid}/runs", response_model=list[TaskRunOut])
+async def task_runs(tid: str, s: AsyncSession = Depends(get_session)):
+    rows = (await s.execute(select(TaskRun).where(TaskRun.task_id == tid).order_by(TaskRun.started_at.desc()).limit(30))).scalars().all()
+    return [{"id": x.id, "status": x.status, "output": x.output[:3000], "error": x.error, "conversation_id": x.conversation_id, "usage": x.usage,
+             "started_at": x.started_at.isoformat(), "finished_at": x.finished_at.isoformat() if x.finished_at else None} for x in rows]
+
+
+@r.post("/tasks/{tid}/cancel", response_model=TaskOut, summary="Disable the task")
+async def pause_task(tid: str, s: AsyncSession = Depends(get_session)):
+    t = await s.get(Task, tid)
+    if not t:
+        raise HTTPException(404)
+    t.enabled, t.status = False, "cancelled"
+    await s.commit()
+    return task_out(t)
+
+
+# ------------------------------------------------------------ activity / usage / notifications
+@r.get("/events", response_model=list[EventOut], summary="Activity trace")
+async def events(scope_id: str | None = None, limit: int = 200, s: AsyncSession = Depends(get_session)):
+    stmt = select(Event).order_by(Event.id.desc()).limit(min(limit, 500))
+    if scope_id:
+        stmt = stmt.where(Event.scope_id == scope_id)
+    return [{"id": e.id, "ts": e.ts.isoformat(), "scope_type": e.scope_type, "scope_id": e.scope_id, "type": e.type, "payload": e.payload} for e in (await s.execute(stmt)).scalars()]
+
+
+@r.get("/usage/summary", response_model=UsageSummary)
+async def usage_summary(days: int = Query(7, ge=1, le=365), s: AsyncSession = Depends(get_session)):
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    by_model = (await s.execute(select(Usage.provider, Usage.model, Usage.purpose, func.count(), func.sum(Usage.input_tokens), func.sum(Usage.output_tokens),
+                                       func.sum(Usage.cached_tokens), func.sum(Usage.cost), func.avg(Usage.duration_ms)).where(Usage.ts >= since)
+                                .group_by(Usage.provider, Usage.model, Usage.purpose).order_by(func.sum(Usage.cost).desc()))).all()
+    day = func.date_trunc("day", Usage.ts)
+    by_day = (await s.execute(select(day, func.sum(Usage.input_tokens + Usage.output_tokens), func.sum(Usage.cost)).where(Usage.ts >= since).group_by(day).order_by(day))).all()
+    recent = (await s.execute(select(Usage).order_by(Usage.id.desc()).limit(25))).scalars().all()
+    return {"by_model": [{"provider": a, "model": b, "purpose": c, "calls": d, "input": int(e or 0), "output": int(f or 0), "cached": int(g or 0), "cost": float(h or 0), "avg_ms": int(i or 0)} for a, b, c, d, e, f, g, h, i in by_model],
+            "by_day": [{"day": d.date().isoformat(), "tokens": int(t or 0), "cost": float(c or 0)} for d, t, c in by_day],
+            "recent": [{"ts": u.ts.isoformat(), "model": u.model, "purpose": u.purpose, "input": u.input_tokens, "output": u.output_tokens, "cached": u.cached_tokens, "cost": u.cost, "duration_ms": u.duration_ms} for u in recent]}
+
+
+@r.get("/notifications", response_model=list[NotificationOut])
+async def notifications(s: AsyncSession = Depends(get_session)):
+    rows = (await s.execute(select(Notification).order_by(Notification.ts.desc()).limit(50))).scalars().all()
+    return [{"id": n.id, "ts": n.ts.isoformat(), "title": n.title, "body": n.body, "link": n.link, "read": n.read} for n in rows]
+
+
+@r.post("/notifications/read", response_model=Ok, summary="Mark all as read")
+async def read_all(s: AsyncSession = Depends(get_session)):
+    for n in (await s.execute(select(Notification).where(Notification.read.is_(False)))).scalars():
+        n.read = True
+    await s.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------ MCP
+class McpIn(BaseModel):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,30}$")
+    name: str = Field(max_length=80)
+    description: str = ""
+    transport: Literal["stdio", "http"]
+    command: str | None = None
+    args: list[str] = []
+    url: str | None = None
+    env: dict[str, str] = {}
+    catalog_id: str | None = None
+
+
+def mcp_out(m: McpServer) -> dict:
+    from ..security import decrypt_json
+    return {"id": m.id, "slug": m.slug, "name": m.name, "description": m.description, "transport": m.transport, "command": m.command, "args": m.args, "url": m.url,
+            "env_keys": list(decrypt_json(m.env_enc).keys()), "enabled": m.enabled, "status": m.status, "last_error": m.last_error,
+            "tools": [{"name": t["name"], "description": t["description"], "readonly": t.get("readonly", False)} for t in m.tools_cache], "tool_policy": m.tool_policy, "catalog_id": m.catalog_id}
+
+
+@r.get("/mcp/catalog", response_model=McpCatalog)
+async def mcp_catalog(s: AsyncSession = Depends(get_session)):
+    installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars() if m.catalog_id}
+    return {"note": CATALOG["note"], "entries": [{**e, "installed": installed.get(e["id"])} for e in CATALOG["entries"]]}
+
+
+@r.get("/mcp/registry-search", response_model=list[RegistryServer])
+async def registry_search(q: str = Query(min_length=2, max_length=60)):
+    """Discoverable & UNTRUSTED: queries the official MCP registry server-side. Nothing here is auto-connected."""
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            res = await c.get("https://registry.modelcontextprotocol.io/v0.1/servers", params={"search": q, "limit": 20})
+        res.raise_for_status()
+        out = []
+        for item in res.json().get("servers", []):
+            sv = item.get("server", item)
+            text = f"{sv.get('name', '')} {sv.get('description', '')}".lower()
+            if q.lower() not in text:
+                continue
+            out.append({"name": sv.get("name"), "description": (sv.get("description") or "")[:300], "version": sv.get("version"),
+                        "remotes": [x.get("url") for x in sv.get("remotes", [])][:3],
+                        "packages": [{"registry": p.get("registryType") or p.get("registry_type"), "id": p.get("identifier")} for p in sv.get("packages", [])][:3],
+                        "repository": (sv.get("repository") or {}).get("url")})
+        return out[:20]
+    except Exception as e:
+        raise HTTPException(502, f"registry unavailable ({type(e).__name__})")
+
+
+@r.get("/mcp/servers", response_model=list[McpServerOut])
+async def mcp_servers(s: AsyncSession = Depends(get_session)):
+    return [mcp_out(m) for m in (await s.execute(select(McpServer).order_by(McpServer.created_at))).scalars()]
+
+
+@r.post("/mcp/servers", response_model=McpServerOut)
+async def mcp_create(b: McpIn, s: AsyncSession = Depends(get_session)):
+    if b.transport == "stdio" and not b.command:
+        raise HTTPException(422, "command required")
+    if b.transport == "http" and not (b.url or "").startswith(("https://", "http://")):
+        raise HTTPException(422, "valid url required")
+    if (await s.execute(select(McpServer).where(McpServer.slug == b.slug))).scalar_one_or_none():
+        raise HTTPException(409, "slug already exists")
+    m = McpServer(slug=b.slug, name=b.name, description=b.description, transport=b.transport, command=b.command, args=b.args, url=b.url,
+                  env_enc=encrypt_json(b.env), catalog_id=b.catalog_id)
+    s.add(m)
+    await s.commit()
+    return mcp_out(m)
+
+
+class McpPatch(BaseModel):
+    enabled: bool | None = None
+    tool_policy: dict[str, Literal["allow", "ask", "deny"]] | None = None
+    env: dict[str, str] | None = None
+    args: list[str] | None = None
+
+
+@r.patch("/mcp/servers/{mid}", response_model=McpServerOut)
+async def mcp_patch(mid: str, b: McpPatch, s: AsyncSession = Depends(get_session)):
+    m = await s.get(McpServer, mid)
+    if not m:
+        raise HTTPException(404)
+    d = b.model_dump(exclude_unset=True)
+    if "enabled" in d:
+        m.enabled = d["enabled"]
+    if "tool_policy" in d:
+        m.tool_policy = d["tool_policy"]
+    if d.get("env"):
+        m.env_enc = encrypt_json(d["env"])
+    if "args" in d:
+        m.args = d["args"]
+    await s.commit()
+    return mcp_out(m)
+
+
+@r.post("/mcp/servers/{mid}/connect", response_model=McpServerOut)
+async def mcp_connect(mid: str, s: AsyncSession = Depends(get_session)):
+    m = await s.get(McpServer, mid)
+    if not m:
+        raise HTTPException(404)
+    entry = next((e for e in CATALOG["entries"] if e["id"] == m.catalog_id), None)
+    if entry and entry["auth"] == "oauth":
+        raise HTTPException(400, "This server requires OAuth, which this build does not implement.")
+    snap = {"transport": m.transport, "command": m.command, "args": m.args, "url": m.url, "env_enc": m.env_enc}
+    try:
+        tools = await mcp_client.list_tools(snap)
+        m.tools_cache, m.status, m.enabled, m.last_error = tools, "connected", True, None
+    except BaseException as e:  # includes ExceptionGroup from anyio task groups
+        m.status, m.enabled, m.last_error = "error", False, mcp_client.root_cause(e)
+    await s.commit()
+    return mcp_out(m)
+
+
+@r.post("/mcp/servers/{mid}/disconnect", response_model=McpServerOut)
+async def mcp_disconnect(mid: str, s: AsyncSession = Depends(get_session)):
+    m = await s.get(McpServer, mid)
+    if not m:
+        raise HTTPException(404)
+    m.status, m.enabled = "disconnected", False
+    await s.commit()
+    return mcp_out(m)
+
+
+@r.delete("/mcp/servers/{mid}", response_model=Ok)
+async def mcp_delete(mid: str, s: AsyncSession = Depends(get_session)):
+    m = await s.get(McpServer, mid)
+    if m:
+        await s.delete(m)
+        await s.commit()
+    return {"ok": True}
+
+
+# ------------------------------------------------------------ voice ticket
+@r.post("/stt/ticket", response_model=SttTicket)
+async def stt_ticket():
+    return {"ticket": mint_ticket(60)}
+
+
+# ------------------------------------------------------------ home (the agent's "today" view) + approvals inbox + brief
+@r.get("/approvals", response_model=list[PendingApproval], summary="Approval requests waiting for the user (interactive and unattended)")
+async def approvals(s: AsyncSession = Depends(get_session)):
+    from ..agent import PENDING
+    out = []
+    for p in sorted(PENDING.values(), key=lambda x: x["ts"]):
+        c = await s.get(Conversation, p["conversation_id"])
+        out.append({**p, "title": c.title if c else "", "where": "/chat" if c and c.kind == "main" else f"/c/{p['conversation_id']}"})
+    return out
+
+
+@r.get("/home", response_model=HomeOut, summary="Everything the Home screen needs")
+async def home(s: AsyncSession = Depends(get_session)):
+    from ..agent import MANAGER, PENDING
+    from ..core import agent_paused, main_conversation_id
+    running = [{"run_id": x.id, "conversation_id": x.conversation_id, "headless": x.headless} for x in MANAGER.runs.values() if not x.done]
+    for x in running:
+        c = await s.get(Conversation, x["conversation_id"])
+        x["title"] = (c.title if c else "")
+    upcoming = (await s.execute(select(Task).where(Task.enabled.is_(True), Task.next_run_at.is_not(None)).order_by(Task.next_run_at).limit(5))).scalars().all()
+    brief_task = (await s.execute(select(Task).where(Task.title == "Morning brief").limit(1))).scalar_one_or_none()
+    latest = None
+    if brief_task:
+        tr = (await s.execute(select(TaskRun).where(TaskRun.task_id == brief_task.id, TaskRun.status == "completed").order_by(TaskRun.started_at.desc()).limit(1))).scalar_one_or_none()
+        latest = {"text": tr.output, "at": tr.started_at.isoformat()} if tr and tr.output else None
+    unread = (await s.execute(select(func.count()).select_from(Notification).where(Notification.read.is_(False)))).scalar() or 0
+    updates = (await s.execute(select(Notification).order_by(Notification.ts.desc()).limit(5))).scalars().all()
+    return {"paused": await agent_paused(s), "main_id": await main_conversation_id(s), "running": running, "pending_approvals": len(PENDING), "unread": unread,
+            "upcoming": [{"id": t.id, "title": t.title, "next_run_at": t.next_run_at.isoformat(), "trigger_type": t.trigger_type} for t in upcoming],
+            "brief": {"enabled": bool(brief_task and brief_task.enabled), "id": brief_task.id if brief_task else None, "latest": latest},
+            "updates": [{"id": n.id, "ts": n.ts.isoformat(), "title": n.title, "body": n.body[:240], "link": n.link, "read": n.read} for n in updates]}
+
+
+class BriefIn(BaseModel):
+    enabled: bool = True
+    timezone: str = "UTC"
+    hour: int = Field(8, ge=0, le=23)
+    minute: int = Field(30, ge=0, le=59)
+
+
+BRIEF_PROMPT = """Prepare the user's morning brief. Use what you know from memory and, if any connected apps are available (mcp_load_tools), what is on their calendar, inbox and chats today.
+Write it for a busy person: 1) the 3 things that matter most today, 2) quick decisions waiting on them, 3) prep for meetings if any, 4) anything urgent or overdue. Prepare drafts for follow-ups instead of sending anything.
+If you have no connected apps or memories yet, say in two lines what you would need to make the brief useful (e.g. connect calendar/email). Keep it under 200 words."""
+
+
+@r.post("/brief", response_model=TaskOut, summary="Create/update/disable the daily morning brief")
+async def brief(b: BriefIn, s: AsyncSession = Depends(get_session)):
+    t = (await s.execute(select(Task).where(Task.title == "Morning brief").limit(1))).scalar_one_or_none()
+    if not t:
+        t = Task(title="Morning brief", prompt=BRIEF_PROMPT)
+        s.add(t)
+    t.trigger_type, t.cron, t.timezone, t.deliver, t.enabled = "cron", f"{b.minute} {b.hour} * * *", b.timezone, "main", b.enabled
+    t.status = "pending" if b.enabled else "paused"
+    try:
+        t.next_run_at = compute_next(t) if b.enabled else None
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    await s.commit()
+    return task_out(t)
