@@ -1,0 +1,300 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#0f0f0e;font-family:"Inter Display",Inter,sans-serif;color:#ececea}
+.sc{position:absolute;inset:0;overflow:hidden;perspective:2400px;perspective-origin:50% 45%}
+.amber{color:#f5c04a}.muted{color:#9d9d96}
+h2{font-size:112px;font-weight:700;letter-spacing:-4px;line-height:1.02}
+.hl{position:absolute;font-size:104px;font-weight:700;letter-spacing:-4px;line-height:1.04;z-index:5}
+.hl span{display:inline-block;will-change:transform,filter,opacity}
+.glow{position:absolute;border-radius:50%;pointer-events:none}
+.card{position:absolute;background:#1f1f1e;border:1px solid #2f2f2d;border-radius:28px;box-shadow:0 40px 100px rgba(0,0,0,.45)}
+.light{background:radial-gradient(120% 90% at 50% 30%,#fbfaf6,#e3e1d9);color:#1a1a18}
+.light .hl{color:#1a1a18}
+.pill{position:absolute;padding:22px 40px;border-radius:999px;font-size:42px;font-weight:650;background:#242423;border:1px solid #363634;white-space:nowrap}
+code{font-family:"JetBrains Mono",ui-monospace,monospace}
+/* a desktop window holding a real screen of the app */
+.win{position:absolute;left:240px;top:72px;width:1440px;height:936px;transform-style:preserve-3d;transform-origin:50% 50%}
+.scr{position:absolute;inset:0;border-radius:22px;overflow:hidden;background:#1b1b1a;border:1px solid rgba(255,255,255,.10);box-shadow:0 60px 140px rgba(0,0,0,.55),0 10px 30px rgba(0,0,0,.35)}
+.light .scr{box-shadow:0 70px 130px rgba(60,50,30,.30),0 12px 30px rgba(60,50,30,.18)}
+.bar{position:absolute;left:0;right:0;top:0;height:36px;background:#232322;display:flex;align-items:center;gap:8px;padding-left:16px;border-bottom:1px solid #2c2c2a}
+.bar i{width:12px;height:12px;border-radius:50%;background:#3a3a38}.bar i:nth-child(1){background:#ef6b5e}.bar i:nth-child(2){background:#f4bf4f}.bar i:nth-child(3){background:#61c454}
+.bar span{position:absolute;left:0;right:0;text-align:center;font-size:13px;color:#8d8d86;font-weight:500}
+.scr img{position:absolute;left:0;top:36px;width:1440px;height:900px}
+.sheen{position:absolute;inset:-20%;pointer-events:none;background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.10) 47%,rgba(255,255,255,.02) 55%,transparent 62%)}
+.ov{position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}
+.ov img,.ov .cover{position:absolute;display:block}
+.cover{background:#242423}
+/* a phone holding a real mobile screen */
+.ph{position:absolute;left:749px;top:102px;width:422px;height:876px;transform-style:preserve-3d;transform-origin:50% 50%}
+.ph .body{position:absolute;inset:0;border-radius:64px;background:#0b0b0b;border:2px solid #3b3b3a;box-shadow:0 60px 120px rgba(40,30,20,.35),inset 0 0 0 5px #1d1d1c}
+.ph .glass{position:absolute;left:16px;top:16px;width:390px;height:844px;border-radius:50px;overflow:hidden;background:#151514}
+.ph .glass img{position:absolute;inset:0;width:390px;height:844px}
+.ph .isl{position:absolute;left:150px;top:28px;width:122px;height:34px;border-radius:20px;background:#000;z-index:3}
+.cur{position:absolute;left:0;top:0;width:44px;height:44px;transform-origin:4px 4px;z-index:9}
+.rip{position:absolute;border-radius:50%;border:3px solid rgba(255,255,255,.9);z-index:8}
+.bub{position:absolute;padding:20px 28px;border-radius:28px 28px 28px 8px;font-size:30px;font-weight:600;background:rgba(255,255,255,.72);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);box-shadow:0 20px 50px rgba(60,50,30,.18);color:#1a1a18;white-space:nowrap}
+</style></head><body>
+<!-- S1 intro --><div class="sc" id="s1"><div class="glow" id="g1" style="left:560px;top:140px;width:800px;height:800px;background:radial-gradient(circle,rgba(245,192,74,.30),transparent 65%)"></div>
+  <div id="f1" style="position:absolute;left:810px;top:390px"></div><h2 id="t1" style="position:absolute;left:880px;top:470px;opacity:0">Meet your <span class="amber">agent.</span></h2></div>
+<!-- A approvals --><div class="sc" id="sA"><div class="glow" style="left:-200px;top:300px;width:1100px;height:1100px;background:radial-gradient(circle,rgba(245,192,74,.16),transparent 65%)"></div>
+  <div class="hl" id="hA" style="left:110px;top:380px"></div><div class="win" id="wA"></div></div>
+<!-- B steps --><div class="sc light" id="sB"><div class="hl" id="hB" style="left:0;right:0;top:64px;text-align:center"></div><div class="win" id="wB"></div></div>
+<!-- C memory --><div class="sc" id="sC"><div class="glow" style="left:900px;top:-200px;width:1200px;height:1200px;background:radial-gradient(circle,rgba(245,192,74,.14),transparent 65%)"></div>
+  <div class="hl" id="hC" style="left:110px;top:390px"></div><div class="win" id="wC"></div></div>
+<!-- D tasks --><div class="sc" id="sD" style="background:#0d0e12"><div class="glow" style="left:-300px;top:-300px;width:1100px;height:1100px;background:radial-gradient(circle,rgba(110,130,200,.18),transparent 65%)"></div>
+  <div class="hl" id="hD" style="left:100px;top:390px"></div><div class="hl" id="hD2" style="left:100px;top:390px"></div><div class="win" id="wD"></div></div>
+<!-- E phones --><div class="sc light" id="sE"><div class="hl" id="hE" style="left:110px;top:400px"></div><div class="hl" id="hE2" style="left:0;right:0;top:70px;text-align:center"></div><div id="phones"></div>
+  <div class="bub" id="bubE" style="left:1230px;top:330px;opacity:0">Three new C# roles today.<br><span style="font-weight:500;color:#6d6d66;font-size:26px">Want me to read them?</span></div></div>
+<!-- F models + tools --><div class="sc" id="sF"><div class="glow" style="left:460px;top:0;width:1000px;height:1000px;background:radial-gradient(circle,rgba(245,192,74,.12),transparent 65%)"></div>
+  <div class="hl" id="hF" style="left:0;right:0;top:60px;text-align:center"></div><div class="hl" id="hF2" style="left:0;right:0;top:60px;text-align:center"></div><div id="pillsF"></div><div class="win" id="wF"></div><div class="win" id="wF2"></div></div>
+<!-- S6 the joke --><div class="sc" id="s6" style="background:#0b0b0a"><div id="code" style="position:absolute;inset:-40px 0 0 0;font-size:26px;line-height:40px;opacity:.22;filter:blur(1.5px)"></div>
+  <div class="card" id="pr" style="left:1080px;top:300px;width:640px;padding:36px 40px;font-size:32px"></div>
+  <h2 id="t6" style="position:absolute;left:140px;top:330px;font-size:96px"></h2><div id="burst" style="position:absolute;left:1150px;top:500px;width:600px;height:600px;opacity:0;pointer-events:none"></div>
+  <div id="stamp" style="position:absolute;left:1160px;top:700px;opacity:0"></div>
+  <div id="cute6" style="position:absolute;left:150px;top:850px;opacity:0"></div>
+  <div id="bubble" style="position:absolute;left:300px;top:840px;opacity:0;transform-origin:0 100%;background:#f5c04a;color:#1a1a18;font-size:40px;font-weight:700;padding:14px 28px;border-radius:30px 30px 30px 6px">barely :3</div>
+  <div id="flash" style="position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none"></div></div>
+<!-- S7 end --><div class="sc" id="s7"><div class="glow" style="left:560px;top:40px;width:800px;height:800px;background:radial-gradient(circle,rgba(245,192,74,.28),transparent 65%)"></div>
+  <div id="f7" style="position:absolute;left:850px;top:170px"></div>
+  <h2 id="w7" style="position:absolute;left:0;right:0;top:470px;text-align:center;font-size:140px;letter-spacing:-5px">lgtm<span class="amber">-</span>bot</h2>
+  <div id="s7a" style="position:absolute;left:0;right:0;top:650px;text-align:center;font-size:48px;font-weight:600" class="muted">Looks good to me.</div>
+  <div id="s7b" style="position:absolute;left:0;right:0;top:760px;text-align:center;font-size:40px;font-weight:600"><span class="muted">github.com/</span><span class="amber">FranciscoOssian/lgtm-bot</span></div></div>
+<script type="module">
+import { face } from "./face.js";
+const $ = (id) => document.getElementById(id);
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const eo = (x) => 1 - Math.pow(1 - cl(x), 4);
+const ei = (x) => cl(x) * cl(x) * cl(x);
+const eio = (x) => { x = cl(x); return x * x * x * (x * (6 * x - 15) + 10); };      // smootherstep
+const spring = (x) => { x = cl(x); return 1 - Math.exp(-6 * x) * Math.cos(10 * x); };
+const seg = (t, a, b) => cl((t - a) / (b - a));
+const lerp = (a, b, p) => a + (b - a) * p;
+const blink = (t, at) => { const d = Math.abs(t - at); return d < 0.12 ? 0.08 + d / 0.12 * 0.92 : 1; };
+const M = await (await fetch("plates/meta.json")).json();
+const BAR = 1.875, LEN = [2, 3, 3, 2, 3, 3, 3, 4, 3], S = []; { let a = 0; for (const n of LEN) { S.push([a * BAR, (a + n) * BAR]); a += n; } }
+const IDS = ["s1", "sA", "sB", "sC", "sD", "sE", "sF", "s6", "s7"];
+function place(el, t, [a, b], first, last) {
+  const IN = 0.32, OUT = 0.32;
+  if (t < a - 0.0001 || t > b + 0.0001 + (last ? 9 : 0)) { el.style.display = "none"; return -1; }
+  el.style.display = "block";
+  let x = 0, blur = 0;
+  if (!first && t < a + IN) { const p = seg(t, a, a + IN); x = (1 - eo(p)) * 1920; blur = (1 - p) * 26; }
+  if (!last && t > b - OUT) { const p = seg(t, b - OUT, b); x = -ei(p) * 1920; blur = p * 26; }
+  el.style.transform = `translateX(${x}px)`; el.style.filter = blur > 0.5 ? `blur(${blur.toFixed(1)}px)` : "none";
+  return t - a;
+}
+// ---------- building blocks ----------
+const Y0 = 36;                                                      // the window's title bar
+function makeWin(id, plates) {
+  const w = $(id); w.innerHTML = `<div class="scr"><div class="bar"><i></i><i></i><i></i><span>lgtm-bot</span></div>${plates.map((p, i) => `<img data-i="${i}" src="plates/${p}.png" style="opacity:${i ? 0 : 1}">`).join("")}<div class="sheen"></div></div><div class="ov"></div>`;
+  return { w, imgs: [...w.querySelectorAll(".scr img")], ov: w.querySelector(".ov"), sheen: w.querySelector(".sheen") };
+}
+// camera: focus point (cx,cy) in window px, zoom z, tilt, screen offset
+function cam(W, k) {
+  const { cx = 720, cy = 468, z = 1, rx = 0, ry = 0, rz = 0, dx = 0, dy = 0 } = k;
+  W.w.style.transform = `translate3d(${(dx - z * (cx - 720)).toFixed(2)}px,${(dy - z * (cy - 468)).toFixed(2)}px,0) scale(${z.toFixed(4)}) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
+  W.sheen.style.transform = `translateX(${(ry * 22 + rx * 6).toFixed(1)}px)`;
+  return z;
+}
+// keyframes: [[t,{...}],...] → eased values at l
+function keys(l, K) {
+  if (l <= K[0][0]) return { ...K[0][1] };
+  for (let i = 0; i < K.length - 1; i++) { const [a, A] = K[i], [b, B] = K[i + 1]; if (l <= b) { const p = eio(seg(l, a, b)), o = {}; for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) o[k] = lerp(A[k] ?? DEF[k], B[k] ?? DEF[k], p); return o; } }
+  return { ...K[K.length - 1][1] };
+}
+const DEF = { cx: 720, cy: 468, z: 1, rx: 0, ry: 0, rz: 0, dx: 0, dy: 0 };
+// Apple-style headline: each word sharpens out of a blur, in order
+function headline(id, html) { $(id).innerHTML = html.split(" ").map((w) => w === "|" ? "<br>" : `<span>${w}</span>`).join(" "); }
+function words(id, l, at, out = 99, st = 0.09) {
+  [...$(id).querySelectorAll("span")].forEach((s, i) => {
+    const p = eo(seg(l, at + i * st, at + i * st + 0.55)), q = eio(seg(l, out + i * 0.04, out + i * 0.04 + 0.4)), v = p * (1 - q);
+    s.style.opacity = v.toFixed(3); s.style.filter = v < 0.98 ? `blur(${((1 - v) * 18).toFixed(1)}px)` : "none";
+    s.style.transform = `translateY(${((1 - p) * 34 - q * 20).toFixed(1)}px) scale(${(0.94 + 0.06 * p).toFixed(3)})`;
+  });
+}
+const CUR = `<svg class="cur" viewBox="0 0 24 24"><path d="M4 2.5l15.5 9-6.6 1.6-3.4 6.4z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round" style="filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))"/></svg>`;
+// cursor glides along (x,y) keys in window px; clicks shrink it and leave a ripple. Kept the same size on screen whatever the zoom.
+function cursor(ov, l, z, path, clicks, show = [0, 99]) {
+  const k = keys(l, path), vis = cl(seg(l, show[0], show[0] + 0.2)) * (1 - seg(l, show[1], show[1] + 0.25));
+  let press = 0, rip = "";
+  for (const c of clicks) { const d = l - c; if (d > -0.08 && d < 0.14) press = Math.max(press, 1 - Math.abs(d - 0.03) / 0.11);
+    if (d >= 0 && d < 0.6) { const r = 10 + eo(d / 0.6) * 46; rip += `<div class="rip" style="left:${k.x - r / z}px;top:${k.y - r / z}px;width:${2 * r / z}px;height:${2 * r / z}px;border-width:${3 / z}px;opacity:${(1 - d / 0.6).toFixed(2)};transform:translateZ(1px)"></div>`; } }
+  const s = (1.25 / z) * (1 - 0.18 * cl(press));
+  ov.querySelector(".cwrap").innerHTML = rip + CUR.replace('class="cur"', `class="cur" style="opacity:${vis.toFixed(2)};transform:translate3d(${k.x}px,${k.y}px,2px) scale(${s.toFixed(3)})"`);
+}
+const R = (r, dy = Y0) => `left:${r.x}px;top:${r.y + dy}px;width:${r.w}px;height:${r.h}px`;
+const union = (rs) => { const x = Math.min(...rs.map((r) => r.x)), y = Math.min(...rs.map((r) => r.y)); return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y }; };
+const ctr = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 + Y0 });
+const fade = (W, i, o) => { W.imgs[i].style.opacity = o.toFixed(3); };
+// ---------- scenes ----------
+// A: Home, the approval card; the cursor taps Allow
+const WA = makeWin("wA", ["home"]); headline("hA", "Asks | before | it <span class=amber>acts.</span>".replace("<span class=amber>acts.</span>", "acts."));
+$("hA").innerHTML = $("hA").innerHTML.replace("<span>acts.</span>", '<span class="amber">acts.</span>');
+WA.ov.innerHTML = `<img id="askOk" src="plates/ask-allowed.png" style="${R(M.ask)};opacity:0;transform:translateZ(1px)"><div class="cwrap"></div>`;
+const allow = { x: M.homeAllow.x + M.homeAllow.w / 2, y: M.homeAllow.y + M.homeAllow.h / 2 + Y0 }, askC = ctr(M.ask);
+const A_CLICK = 3.5;
+// B: chat; the cursor opens the step trail, the steps lift off the screen one by one
+const WB = makeWin("wB", ["chat", "chat-open"]); headline("hB", "Shows its <span>work.</span>"); $("hB").innerHTML = $("hB").innerHTML.replace("<span><span>work.</span></span>", '<span class="amber" style="color:#d99a0c">work.</span>');
+const stepsU = union(M.steps);
+WB.ov.innerHTML = `<div class="cover" id="stCover" style="${R(stepsU)};opacity:0"></div>` + M.steps.map((r, i) => `<img class="st" data-i="${i}" src="plates/step-${i}.png" style="${R(r)};opacity:0;border-radius:8px">`).join("") + `<div class="cwrap"></div>`;
+const turnC = ctr(M.turn), B_CLICK = 1.45;
+// C: memory; rows fly in from the right and land in their places
+const WC = makeWin("wC", ["memory"]); headline("hC", "It remembers | you.");
+$("hC").innerHTML = $("hC").innerHTML.replace("<span>you.</span>", '<span class="amber">you.</span>');
+const memU = union(M.mem);
+WC.ov.innerHTML = `<div class="cover" style="${R(memU)};border-radius:12px"></div>` + M.mem.map((r, i) => `<img class="mr" src="plates/mem-${i}.png" style="${R(r)};opacity:0">`).join("");
+// D: tasks; typed in plain words, a short chat, the new task glows in the list
+const WD = makeWin("wD", ["tasks", "taskchat", "tasks-new"]); headline("hD", "Just | say it."); headline("hD2", "It runs while | you <span>sleep.</span>");
+$("hD2").innerHTML = $("hD2").innerHTML.replace("<span><span>sleep.</span></span>", '<span class="amber">sleep.</span>');
+WD.ov.innerHTML = `<img id="comp" style="${R(M.composer)};transform:translateZ(1px)"><div id="fresh" style="position:absolute;${R(M.taskRows[2])};border-radius:14px;opacity:0"></div><div class="cwrap"></div>`;
+const compC = ctr(M.composer), send = { x: M.composer.x + M.composer.w - 30, y: M.composer.y + M.composer.h - 28 + Y0 }, D_CLICK = 2.25;
+const TYPED = [...M.typing];
+// E: the call on a phone, then the app in your pocket
+const PH = ["m-call", "m-home", "m-chat", "m-tasks"];
+$("phones").innerHTML = PH.map((p, i) => `<div class="ph" data-i="${i}"><div class="body"></div><div class="glass"><img src="plates/${p}.png">${i === 0 ? '<div id="callFace" style="position:absolute;left:0;top:0;width:390px;height:844px"></div>' : ""}<div class="sheen"></div></div><div class="isl"></div></div>`).join("");
+headline("hE", "Call | it."); headline("hE2", "In your <span>pocket.</span>"); $("hE2").innerHTML = $("hE2").innerHTML.replace("<span><span>pocket.</span></span>", '<span style="color:#d99a0c">pocket.</span>');
+$("hE").innerHTML = $("hE").innerHTML.replace("<span>it.</span>", '<span style="color:#d99a0c">it.</span>');
+// F: connectors float out of the screen, providers drift by, then what it all cost
+const WF = makeWin("wF", ["connectors"]), WF2 = makeWin("wF2", ["activity"]);
+headline("hF", "Any model. | Any <span>tool.</span>"); headline("hF2", "Every token, | <span>counted.</span>");
+for (const id of ["hF", "hF2"]) $(id).innerHTML = $(id).innerHTML.replace(/<span><span>(\w+\.)<\/span><\/span>/, '<span class="amber">$1</span>');
+WF.ov.innerHTML = M.cards.map((r) => `<div class="cover" style="${R(r)};border-radius:14px;background:#1f1f1e"></div>`).join("") + M.cards.map((r, i) => `<img class="cd" src="plates/card-${i}.png" style="${R(r)};border-radius:14px;box-shadow:0 30px 60px rgba(0,0,0,.5)">`).join("");
+const PROV = ["DeepSeek", "OpenAI", "Anthropic", "Ollama", "Whisper", "Deepgram", "Kokoro", "Any OpenAI-compatible API"];
+$("pillsF").innerHTML = PROV.map((p, i) => `<div class="pill" data-i="${i}">${p}</div>`).join("");
+for (const W of [WA, WB, WD]) if (!W.ov.querySelector(".cwrap")) W.ov.insertAdjacentHTML("beforeend", '<div class="cwrap"></div>');
+const CODE = ["+ async def call_model(state, config):", "+     rc = config['configurable']['rc']", "+     if rc.run.cancel.is_set(): return {'stop': 'cancelled'}", "+ export default function Turn({ rounds, live }) {", "+   const steps = rounds.flatMap((r) => r.tool_calls)", "- // TODO: read this", "+ class WhisperAdapter(SttAdapter):", "+   needs_key = False", "+ .xturn{border-radius:var(--r-md)}", "+ await page.screenshot({ path: OUT + name })", "+ def compute_next(t): return croniter(t.cron).get_next()", "+ const LGTM = true;"];
+$("code").innerHTML = Array.from({ length: 70 }, (_, i) => { const l = CODE[(i * 7) % CODE.length]; return `<div style="padding-left:${60 + (i % 5) * 30}px;color:${l[0] === "+" ? "#6fbf92" : "#ef7b70"}"><code>${l}</code></div>`; }).join("");
+$("burst").innerHTML = `<svg viewBox="-300 -300 600 600" width="600" height="600">${Array.from({ length: 28 }, (_, i) => { const a = i / 28 * Math.PI * 2, w = i % 2 ? 0.05 : 0.09; return `<path d="M0 0 L${Math.cos(a - w) * 300} ${Math.sin(a - w) * 300} L${Math.cos(a + w) * 300} ${Math.sin(a + w) * 300}Z" fill="${i % 2 ? '#ef7b70' : '#f5c04a'}" opacity=".55"/>`; }).join('')}</svg>`;
+
+window.render = (t) => {
+  const lt = IDS.map((id, i) => place($(id), t, S[i], i === 0, i === IDS.length - 1));
+  // S1: face pops, blinks, slides left, text in
+  if (lt[0] >= 0) { const l = lt[0];
+    const pop = spring(seg(l, 0.1, 0.9)), slide = eo(seg(l, 1.5, 2.1));
+    const f = $("f1"); f.innerHTML = face({ size: 300, mood: l > 2.3 ? "happy" : "wow", look: (slide * -3), blink: blink(l, 1.15), id: "a" });
+    f.style.transform = `translate(${-slide * 520}px,${Math.sin(l * 2.4) * 6}px) scale(${pop})`;
+    const tx = $("t1"); tx.style.opacity = eo(seg(l, 1.75, 2.25)); tx.style.transform = `translateX(${(1 - eo(seg(l, 1.75, 2.35))) * 80 - 240}px)`;
+    $("g1").style.transform = `translateX(${-slide * 520}px) scale(${0.6 + pop * 0.4})`; }
+  // A
+  if (lt[1] >= 0) { const l = lt[1];
+    words("hA", l, 0.25, 2.0);
+    const z = cam(WA, keys(l, [[0, { z: 0.5, rx: 24, ry: -30, dx: 380, dy: 60 }], [1.7, { z: 0.6, rx: 9, ry: -15, dx: 330, dy: 30 }], [2.75, { cx: askC.x, cy: askC.y + 20, z: 1.72 }], [5.7, { cx: askC.x, cy: askC.y + 20, z: 1.86, rx: -2, ry: 3 }]]));
+    cursor(WA.ov, l, z, [[2.3, { x: 1180, y: 620 }], [3.3, { x: allow.x + 6, y: allow.y + 4 }], [4.2, { x: allow.x + 60, y: allow.y + 70 }]], [A_CLICK], [2.3, 4.6]);
+    $("askOk").style.opacity = eo(seg(l, A_CLICK + 0.12, A_CLICK + 0.3)).toFixed(3);
+    const pulse = seg(l, A_CLICK + 0.1, A_CLICK + 0.9); $("askOk").style.boxShadow = pulse > 0 && pulse < 1 ? `0 0 0 ${(pulse * 26).toFixed(1)}px rgba(111,191,146,${(0.35 * (1 - pulse)).toFixed(2)})` : "none"; $("askOk").style.borderRadius = "16px"; }
+  // B
+  if (lt[2] >= 0) { const l = lt[2];
+    words("hB", l, 0.3, 2.0);
+    const stC = ctr(stepsU);
+    const z = cam(WB, keys(l, [[0, { z: 0.6, rx: 12, ry: 36, dx: 820, dy: 140 }], [1.0, { z: 0.62, rx: 12, ry: -5, dx: 0, dy: 150 }], [1.9, { z: 0.64, rx: 10, ry: -4, dx: 0, dy: 150 }], [2.8, { cx: stC.x, cy: stC.y + 40, z: 1.32, rx: 14, ry: -12 }], [5.7, { cx: stC.x, cy: stC.y + 40, z: 1.4, rx: 10, ry: -6 }]]));
+    cursor(WB.ov, l, z, [[0.7, { x: 1100, y: 520 }], [1.35, { x: turnC.x - 60, y: turnC.y + 2 }], [2.2, { x: turnC.x + 120, y: turnC.y + 300 }]], [B_CLICK], [0.7, 2.3]);
+    const rev = eo(seg(l, B_CLICK + 0.08, B_CLICK + 0.55)); WB.imgs[1].style.opacity = l > B_CLICK + 0.08 ? 1 : 0;
+    WB.imgs[1].style.clipPath = `inset(0 0 ${((1 - rev) * (900 - M.turn.y)).toFixed(1)}px 0)`;
+    let lifted = 0;
+    WB.ov.querySelectorAll(".st").forEach((s) => { const i = +s.dataset.i; const up = spring(seg(l, 2.5 + i * 0.14, 3.2 + i * 0.14)), down = eio(seg(l, 4.3 + i * 0.07, 4.9 + i * 0.07)), v = up * (1 - down);
+      lifted = Math.max(lifted, cl(v * 3)); s.style.opacity = l > 2.5 ? 1 : 0;
+      s.style.transform = `translate3d(${(v * (i % 2 ? 24 : -24)).toFixed(1)}px,${(-v * 6).toFixed(1)}px,${(v * (120 + i * 14)).toFixed(1)}px) rotateX(${(-v * 8).toFixed(1)}deg)`;
+      s.style.boxShadow = v > 0.02 ? `0 ${(24 * v).toFixed(0)}px ${(50 * v).toFixed(0)}px rgba(0,0,0,${(0.5 * v).toFixed(2)}),0 0 0 1px rgba(255,255,255,${(0.10 * v).toFixed(2)})` : "none"; });
+    $("stCover").style.opacity = l > 2.5 && l < 5.1 ? 1 : 0; }
+  // C
+  if (lt[3] >= 0) { const l = lt[3];
+    words("hC", l, 0.2, 9);
+    cam(WC, keys(l, [[0, { z: 0.64, rx: 6, ry: -26, dx: 380, dy: 10 }], [3.8, { z: 0.7, rx: 3, ry: -15, dx: 350, dy: 0 }]]));
+    WC.ov.querySelectorAll(".mr").forEach((r, k) => { const p = eo(seg(l, 0.35 + k * 0.22, 1.15 + k * 0.22)), v = 1 - p;
+      r.style.transform = `translate3d(${(v * 760).toFixed(1)}px,${(v * -40).toFixed(1)}px,${(v * 420).toFixed(1)}px) rotateY(${(-34 * v).toFixed(1)}deg)`; r.style.opacity = cl(p * 1.8).toFixed(3);
+      r.style.filter = v > 0.04 ? `blur(${(v * 10).toFixed(1)}px)` : "none"; r.style.boxShadow = v > 0.02 ? `0 30px 60px rgba(0,0,0,${(0.5 * v).toFixed(2)})` : "none"; }); }
+  // D
+  if (lt[4] >= 0) { const l = lt[4];
+    const z = cam(WD, keys(l, [[0, { cx: compC.x, cy: compC.y + 30, z: 2.05, rx: 16, ry: -12, dy: 10 }], [0.7, { cx: compC.x, cy: compC.y + 30, z: 2.1 }], [2.2, { cx: compC.x + 40, cy: compC.y + 40, z: 2.2 }], [3.1, { z: 0.74, rx: 8, ry: 16, dx: 300, dy: 30 }], [5.7, { z: 0.78, rx: 5, ry: 10, dx: 290, dy: 20 }]]));
+    words("hD", l, 2.55, 3.65); words("hD2", l, 3.95, 99);
+    const tp = seg(l, 0.45, 1.95); let k = TYPED[Math.min(TYPED.length - 1, Math.floor(tp * TYPED.length))]; const src = l > 1.95 ? "plates/comp-full.png" : `plates/comp-${k}.png`;
+    const c = $("comp"); if (c.getAttribute("src") !== src) c.setAttribute("src", src); c.style.opacity = l < D_CLICK + 0.1 ? 1 : 0;
+    cursor(WD.ov, l, z, [[1.5, { x: send.x + 120, y: send.y + 90 }], [2.15, { x: send.x, y: send.y }], [2.6, { x: send.x + 30, y: send.y + 40 }]], [D_CLICK], [1.5, 2.45]);
+    fade(WD, 1, eo(seg(l, D_CLICK + 0.1, D_CLICK + 0.35)) * (1 - eo(seg(l, 3.75, 4.0))));
+    fade(WD, 2, eo(seg(l, 3.75, 4.0)));
+    const g = l > 4.05 ? 0.5 + 0.5 * Math.sin((l - 4.05) * 7) : 0, gp = eo(seg(l, 4.05, 4.4));
+    $("fresh").style.opacity = gp; $("fresh").style.boxShadow = `0 0 0 2px rgba(245,192,74,${(0.7 * gp).toFixed(2)}),0 0 ${(18 + 18 * g).toFixed(0)}px rgba(245,192,74,${(0.45 * gp).toFixed(2)}),inset 0 0 30px rgba(245,192,74,${(0.10 * gp).toFixed(2)})`; }
+  // E
+  if (lt[5] >= 0) { const l = lt[5];
+    words("hE", l, 0.6, 2.9); words("hE2", l, 3.35, 99);
+    const fan = eio(seg(l, 2.9, 3.9));
+    document.querySelectorAll("#phones .ph").forEach((p) => { const i = +p.dataset.i;
+      let k;
+      if (i === 0) { const a = keys(l, [[0, { rx: 52, ry: -22, rz: -26, z: 0.5, dx: 250, dy: 240 }], [1.25, { rx: 4, ry: -14, rz: 0, z: 0.94, dx: 200, dy: 0 }], [2.9, { rx: 0, ry: 6, z: 0.98, dx: 160, dy: 0 }]]);
+        k = { rx: lerp(a.rx, 4, fan), ry: lerp(a.ry, 20, fan), rz: lerp(a.rz, 0, fan), z: lerp(a.z, 0.6, fan), dx: lerp(a.dx, -690, fan), dy: lerp(a.dy, 80, fan) }; }
+      else { const q = eo(seg(l, 3.0 + i * 0.13, 3.85 + i * 0.13)); const X = [-690, -230, 230, 690][i], RY = [20, 7, -7, -20][i];
+        k = { rx: 4 + (1 - q) * 20, ry: RY - (1 - q) * 40, rz: 0, z: 0.6, dx: X + (1 - q) * 1300, dy: 80 + (1 - q) * 40 }; p.style.opacity = cl(q * 2); }
+      p.style.transform = `translate3d(${k.dx}px,${k.dy}px,0) scale(${k.z}) rotateX(${k.rx}deg) rotateY(${k.ry}deg) rotateZ(${k.rz || 0}deg)`;
+      p.querySelector(".sheen").style.transform = `translateX(${(k.ry * 14).toFixed(0)}px)`; });
+    // the mascot on the call screen talks: loudness drives the ring and the mouth
+    const talk = l > 0.9 && l < 2.9 ? Math.abs(Math.sin(l * 13) * Math.sin(l * 4.3 + 1)) : 0;
+    $("callFace").innerHTML = `<div style="position:absolute;left:${195 - 76}px;top:${415 - 76}px;width:152px;height:152px;border-radius:50%;background:radial-gradient(circle,#2c271f,#29251e)"></div>
+      <div style="position:absolute;left:${195 - 72}px;top:${415 - 72}px;width:144px;height:144px;border-radius:50%;border:4.5px solid rgba(245,192,74,${(0.35 + talk * 0.5).toFixed(2)});transform:scale(${(1 + talk * 0.09).toFixed(3)});box-shadow:0 0 ${(talk * 40).toFixed(0)}px rgba(245,192,74,.45)"></div>
+      <div style="position:absolute;left:${195 - 62}px;top:${415 - 62}px;transform:rotate(-18deg) scale(${(1 + talk * 0.04).toFixed(3)})">${face({ size: 124, mood: talk > 0.55 ? "wow" : "happy", look: 0, blink: blink(l, 2.2), id: "cf" })}</div>`;
+    const bb = spring(seg(l, 1.55, 2.0)) * (1 - eio(seg(l, 2.75, 3.0))); $("bubE").style.opacity = cl(bb * 1.5).toFixed(2); $("bubE").style.transform = `scale(${(0.6 + 0.4 * bb).toFixed(3)})`; $("bubE").style.transformOrigin = "0 100%"; }
+  // F
+  if (lt[6] >= 0) { const l = lt[6];
+    words("hF", l, 0.3, 3.0); words("hF2", l, 3.4, 99);
+    const mv = eio(seg(l, 3.0, 3.8));
+    cam(WF, keys(l, [[0, { z: 0.62, rx: 20, ry: 0, dx: 0, dy: 170 }], [2.9, { z: 0.6, rx: 12, ry: -8, dx: 0, dy: 150 }], [3.8, { z: 0.5, rx: 8, ry: 26, dx: -470, dy: 120 }], [5.7, { z: 0.5, rx: 6, ry: 22, dx: -480, dy: 120 }]]));
+    const z2 = keys(l, [[3.0, { z: 0.5, rx: 18, ry: -50, dx: 1500, dy: 140 }], [3.9, { z: 0.56, rx: 8, ry: -20, dx: 380, dy: 110 }], [5.7, { z: 0.58, rx: 6, ry: -16, dx: 360, dy: 100 }]]);
+    cam(WF2, z2); $("wF2").style.opacity = l > 3.0 ? 1 : 0;
+    WF.ov.querySelectorAll(".cd").forEach((c, i) => { const up = spring(seg(l, 0.7 + i * 0.1, 1.5 + i * 0.1)), down = eio(seg(l, 2.6, 3.1)), v = up * (1 - down);
+      const bob = Math.sin(l * 2 + i * 1.3) * 14 * v, col = i % 3, row = Math.floor(i / 3);
+      c.style.transform = `translate3d(${((col - 1) * 90 * v).toFixed(1)}px,${((row - 0.5) * 70 * v + bob).toFixed(1)}px,${(v * (260 + col * 50 + row * 40)).toFixed(1)}px) rotateY(${((col - 1) * -14 * v).toFixed(1)}deg) rotateX(${(-8 * v).toFixed(1)}deg)`; });
+    document.querySelectorAll("#pillsF .pill").forEach((p) => { const i = +p.dataset.i, n = PROV.length;
+      const a = i / n * Math.PI * 2 + l * 0.55, inP = eo(seg(l, 0.9 + i * 0.08, 1.8 + i * 0.08)), outP = eio(seg(l, 2.8, 3.3));
+      const rx = 820 * (1.4 - 0.4 * inP), ry = 330 * (1.4 - 0.4 * inP), w = p.offsetWidth;
+      p.style.left = `${960 + Math.cos(a) * rx - w / 2}px`; p.style.top = `${600 + Math.sin(a) * ry - 40}px`;
+      const front = Math.sin(a) > 0; p.style.zIndex = front ? 4 : 0; p.style.opacity = (inP * (1 - outP) * (front ? 1 : 0.55)).toFixed(2);
+      p.style.transform = `scale(${(front ? 1 : 0.8).toFixed(2)})`; p.style.filter = front ? "none" : "blur(3px)"; }); }
+  // S6: code rains, PR card, "written by AI", stamp slams
+  if (lt[7] >= 0) { const l = lt[7];
+    $("code").style.transform = `translateY(${-(l * 520) % 1400}px)`;
+    const added = Math.floor(eo(seg(l, 0.3, 2.2)) * 48213);
+    const read = l < 3.2 ? "…" : "nobody";
+    $("pr").innerHTML = `<div style="font-weight:700;font-size:36px;margin-bottom:22px">feat: literally everything</div>
+      <div style="display:flex;justify-content:space-between;padding:14px 0;border-top:1px solid #2f2f2d"><span class="muted">lines</span><b><span style="color:#6fbf92">+${added.toLocaleString("en")}</span> <span style="color:#ef7b70">−0</span></b></div>
+      <div style="display:flex;justify-content:space-between;padding:14px 0;border-top:1px solid #2f2f2d"><span class="muted">written by</span><b>${l > 1.0 ? "an AI" : "…"}</b></div>
+      <div style="display:flex;justify-content:space-between;padding:14px 0;border-top:1px solid #2f2f2d"><span class="muted">read by</span><b style="color:${l > 3.2 ? "#f5c04a" : "#ececea"}">${read}</b></div>`;
+    const cin = eo(seg(l, 0.1, 0.6)); $("pr").style.transform = `translateX(${(1 - cin) * 500}px) rotate(${3 - cin * 1}deg)`; $("pr").style.opacity = cin;
+    const line1 = eo(seg(l, 0.4, 0.9)), line2 = eo(seg(l, 2.0, 2.5));
+    $("t6").innerHTML = `<div style="opacity:${line1};transform:translateY(${(1 - line1) * 40}px)">Every line<br>written by <span class="amber">AI.</span></div><div style="margin-top:40px;font-size:64px;opacity:${line2};transform:translateY(${(1 - line2) * 30}px)" class="muted">Reviewed by a human*</div><div style="font-size:40px;margin-top:16px;opacity:${eo(seg(l, 2 * BAR + 2.25, 2 * BAR + 2.6))}" class="amber">*barely</div>`;
+    // stamp: falls from big, slams, shakes the scene
+    const L0 = 2 * BAR, sp = seg(l, L0 - 0.22, L0), land = l >= L0; const sc = land ? 1 : 3.2 - 2.2 * ei(sp);
+    $("stamp").style.opacity = l > L0 - 0.22 ? 1 : 0;
+    $("stamp").innerHTML = `<div style="transform:rotate(-12deg) scale(${sc});border:10px solid #f5c04a;color:#f5c04a;border-radius:26px;padding:6px 40px 2px;font-size:132px;font-weight:800;letter-spacing:4px;background:rgba(11,11,10,.82);box-shadow:0 0 ${land ? 90 * (1 - seg(l, L0, L0 + 0.9)) : 0}px rgba(245,192,74,.8);text-shadow:${land ? `${(14 * Math.exp(-(l - L0) * 4)).toFixed(1)}px 0 rgba(255,40,60,.85),${(-14 * Math.exp(-(l - L0) * 4)).toFixed(1)}px 0 rgba(40,220,255,.85)` : 'none'}">LGTM<div style="font-size:30px;letter-spacing:7px;text-align:center;margin-top:-10px">LOOKS GOOD TO ME</div></div>`;
+    const sh = land ? Math.exp(-(l - L0) * 6) * 34 : 0, zoom = land ? 1 + 0.09 * Math.exp(-(l - L0) * 5) : 1;
+    $("s6").style.transform += ` translate(${(Math.sin(l * 90) * sh).toFixed(1)}px,${(Math.cos(l * 77) * sh).toFixed(1)}px) scale(${zoom.toFixed(4)})`;
+    // white flash on impact, fighting-game burst behind the stamp
+    $("flash").style.opacity = land ? Math.max(0, 0.95 - (l - L0) * 8).toFixed(2) : 0;
+    const bp = land ? eo(seg(l, L0, L0 + 0.5)) : 0, bo = land ? 1 - seg(l, L0 + 0.6, L0 + 1.6) : 0;
+    $("burst").style.opacity = bo.toFixed(2); $("burst").style.transform = `rotate(${(l * 20).toFixed(1)}deg) scale(${(0.3 + bp * 1.2).toFixed(3)})`;
+    // the cute one, terrified by the announcer, then smug
+    const fp = spring(seg(l, L0 + 0.35, L0 + 0.95)); const cf = $("cute6");
+    cf.innerHTML = face({ size: 150, mood: l < L0 + 2.2 ? "wow" : "smug", look: l < L0 + 2.2 ? -3 : 2, blink: 1, id: "c6" });
+    cf.style.transform = `translateY(${(1 - fp) * 260}px) rotate(${(l < L0 + 2.2 ? Math.sin(l * 60) * 4 : 0).toFixed(1)}deg)`; cf.style.opacity = l > L0 + 0.3 ? 1 : 0;
+    const bb = spring(seg(l, L0 + 2.25, L0 + 2.6)); $("bubble").style.transform = `scale(${bb.toFixed(3)})`; $("bubble").style.opacity = l > L0 + 2.25 ? 1 : 0; }
+  // S7: end card, face winks
+  if (lt[8] >= 0) { const l = lt[8];
+    const pop = spring(seg(l, 0.2, 1.0)); const f = $("f7"); f.innerHTML = face({ size: 220, mood: "smug", look: 2, blink: l > 2.4 && l < 2.75 ? 0.08 : 1, id: "b" });
+    f.style.transform = `scale(${pop}) translateY(${Math.sin(l * 2.2) * 6}px)`;
+    const w = eo(seg(l, 0.6, 1.2)); $("w7").style.opacity = w; $("w7").style.transform = `translateY(${(1 - w) * 50}px)`;
+    const a = eo(seg(l, 1.2, 1.7)); $("s7a").style.opacity = a; const b = eo(seg(l, 1.6, 2.1)); $("s7b").style.opacity = b; $("s7b").style.transform = `translateY(${(1 - b) * 20}px)`; }
+
+};
+// sound cues for soundtrack.py (seconds from the start)
+const T = (i, l) => S[i][0] + l, EV = [];
+for (let i = 1; i < S.length; i++) EV.push(["whoosh", S[i][0] - 0.36]);
+EV.push(["boing", 0.1], ["tick", 1.15], ["whoosh_s", 1.45]);
+EV.push(["swish", T(1, 1.7)], ["click", T(1, A_CLICK)], ["chime", T(1, A_CLICK + 0.2)]);
+EV.push(["swish", T(2, 0.0)], ["click", T(2, B_CLICK)]); for (let i = 0; i < 6; i++) EV.push(["pop_hi", T(2, 2.55 + i * 0.14)]); EV.push(["swish_s", T(2, 4.3)]);
+for (let k = 0; k < 5; k++) EV.push(["pop", T(3, 0.55 + k * 0.22)]);
+for (let k = 0; k < 24; k++) EV.push(["key", T(4, 0.45 + k * 1.5 / 24)]); EV.push(["click", T(4, D_CLICK)], ["swish", T(4, 2.3)], ["chime", T(4, 4.05)]);
+EV.push(["swish", T(5, 0.1)], ["ring", T(5, 0.95)], ["pop", T(5, 1.6)], ["swish", T(5, 2.95)]); for (let i = 1; i < 4; i++) EV.push(["whoosh_s", T(5, 3.0 + i * 0.13)]);
+for (let i = 0; i < 6; i++) EV.push(["pop", T(6, 0.75 + i * 0.1)]); EV.push(["swish", T(6, 3.0)]);
+window.EVENTS = EV.map(([k, t]) => ({ k, t: +t.toFixed(3) })).sort((a, b) => a.t - b.t);
+window.SCENES = S; window.DUR = S[S.length - 1][1];
+await Promise.all([...document.images].map((im) => im.decode().catch(() => {})));
+window.ready = true;
+</script></body></html>

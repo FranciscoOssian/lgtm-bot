@@ -288,6 +288,12 @@ async def delete_task(a, ctx):
     return f"deleted task {title!r}"
 
 
+async def end_call(a, ctx):
+    """Hangs up the voice call. The prompt allows it only after an explicit yes; the client also ends the call only after the spoken goodbye."""
+    await ctx.emit({"type": "call_end", "reason": str(a.get("reason", ""))[:200]})
+    return "call ended"
+
+
 async def follow_up(a, ctx):
     """Wake the agent later (the 'keeps working between chats' behaviour). Bounded: <=7 days, <=10 pending."""
     from datetime import timedelta
@@ -339,6 +345,7 @@ BUILTIN: list[Tool] = [
     Tool("list_tasks", "List the user's scheduled tasks (id, title, schedule, on/paused, next run, prompt). Call before editing or when the user asks about their tasks.", obj({}, []), list_tasks, "internal"),
     Tool("update_task", "Change a scheduled task by id: title, prompt, trigger_type, cron (user's timezone), interval_seconds, run_at (ISO UTC), enabled (pause/resume). Only send the fields that change.", obj({"id": {"type": "string"}, "title": {"type": "string"}, "prompt": {"type": "string"}, "trigger_type": {"type": "string"}, "cron": {"type": "string"}, "interval_seconds": {"type": "integer"}, "run_at": {"type": "string"}, "enabled": {"type": "boolean"}}, ["id"]), update_task, "write"),
     Tool("delete_task", "Delete a scheduled task by id.", obj({"id": {"type": "string"}}, ["id"]), delete_task, "write"),
+    Tool("end_call", "Hang up the current voice call. ONLY after the user explicitly said yes to ending it in their latest turn.", obj({"reason": {"type": "string"}}, ["reason"]), end_call, "internal"),
     Tool("ask_user", "Ask the user ONE clarifying question with 2-4 short options when the request is ambiguous and a wrong guess is costly. Not available in unattended runs.", obj({"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}}, ["question"]), ask_user_placeholder, "internal"),
     Tool("follow_up", "Wake yourself up later to revisit something (5 minutes to 7 days). The result is posted to the user's main thread.", obj({"in_minutes": {"type": "integer"}, "note": {"type": "string"}}, ["in_minutes", "note"]), follow_up, "internal"),
     Tool("mcp_load_tools", "Activate the tools of a connected MCP integration (listed in the system prompt) so you can call them.", obj({"server": {"type": "string"}}, ["server"]), mcp_load_tools, "internal"),

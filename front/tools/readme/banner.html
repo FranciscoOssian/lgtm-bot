@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--bg:#121211;--fg:#ececea;--muted:#9d9d96;--card:#1f1f1e;--line:#2f2f2d;--amber:#f5c04a;--green:#6fbf92;--red:#ef7b70}
+body.light{--bg:#fbfaf6;--fg:#1a1a18;--muted:#6d6d66;--card:#ffffff;--line:#e8e8e3;--amber:#e0a110;--green:#2f7d57;--red:#c0392b}
+*{box-sizing:border-box;margin:0}html,body{width:1280px;height:400px;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font-family:"Inter Display",Inter,sans-serif;position:relative}
+.glow{position:absolute;left:40px;top:-120px;width:620px;height:620px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--amber) 28%,transparent),transparent 65%)}
+.face{position:absolute;left:70px;top:70px;filter:drop-shadow(0 20px 40px rgba(0,0,0,.25))}
+.txt{position:absolute;left:360px;top:86px}
+h1{font-size:92px;font-weight:700;letter-spacing:-3px;line-height:1}
+h1 span{color:var(--amber)}
+p{margin-top:16px;font-size:26px;color:var(--muted);font-weight:500;letter-spacing:-.3px;max-width:600px;line-height:1.25}
+p b{color:var(--fg);font-weight:600}
+.pr{position:absolute;right:56px;top:58px;width:330px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;font-size:16px;transform:rotate(2.5deg);box-shadow:0 24px 60px rgba(0,0,0,.25)}
+.pr .t{font-weight:650;font-size:17px;margin-bottom:10px}.pr .r{display:flex;justify-content:space-between;color:var(--muted);padding:5px 0;border-top:1px solid var(--line)}
+.pr .r b{color:var(--fg);font-weight:600}.add{color:var(--green)!important}.del{color:var(--red)!important}
+.stamp{position:absolute;right:120px;top:238px;transform:rotate(-11deg);border:6px solid var(--amber);color:var(--amber);border-radius:16px;padding:4px 20px 2px;font-size:54px;font-weight:800;letter-spacing:2px;background:color-mix(in srgb,var(--bg) 80%,transparent)}
+.stamp small{display:block;font-size:14px;letter-spacing:3px;font-weight:700;text-align:center;margin-top:-4px}
+</style></head><body><div class="glow"></div><div class="face" id="face"></div>
+<div class="txt"><h1>lgtm<span>-</span>bot</h1><p>A personal AI agent that works while you sleep.<br><b>100% vibe-coded. Reviewed by: LGTM.</b></p></div>
+<div class="pr"><div class="t">feat: literally everything</div>
+<div class="r"><span>lines</span><b><span class="add">+48,213</span> <span class="del">−0</span></b></div>
+<div class="r"><span>written by</span><b>an AI</b></div><div class="r"><span>read by</span><b>nobody</b></div></div>
+<div class="stamp">LGTM<small>LOOKS GOOD TO ME</small></div>
+<script type="module">import { face } from "./face.js"; document.getElementById("face").innerHTML = face({ size: 250, mood: "smug", look: 2 }); if (location.hash === "#light") document.body.classList.add("light");</script>
+</body></html>

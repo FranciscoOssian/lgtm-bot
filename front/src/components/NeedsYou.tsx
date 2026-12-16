@@ -1,24 +1,22 @@
 "use client";
-import { useState } from "react";
+import { AnimatePresence } from "motion/react";
 import { api, S } from "@/lib/api";
-import { msgOf } from "@/lib/ui";
+import Decide from "./Decide";
+import { kindOf, target } from "./steps";
 
-/** Approvals waiting on the user: amber, the loudest thing on screen. Shows the exact command, two buttons. */
+/** Approvals waiting on the user: the loudest thing on screen. Same card and motion as in the chat. */
 export default function NeedsYou({ items, onDone, flat }: { items: S["PendingApproval"][]; onDone: () => void; flat?: boolean }) {
-  const [err, setErr] = useState<string | null>(null);
-  const decide = async (a: S["PendingApproval"], d: "allow" | "deny") => {
-    try { await api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid: a.run_id, call_id: a.id }, json: { decision: d } }); onDone(); } catch (e) { setErr(msgOf(e)); }
-  };
-  if (!items.length) return null;
   return (
-    <section className={flat ? "" : "xneeds"} aria-label="Needs you">
-      {items.map((a) => (
-        <div key={a.id} className="xneed">
-          <span className="xmain"><span className="xt">{a.name}</span><span className="xs clip">{a.title}{a.unattended ? " · working on its own" : ""}</span><code>{a.args}</code></span>
-          <span className="xbtns"><button className="btn primary" onClick={() => decide(a, "allow")}>Approve</button><button className="btn" onClick={() => decide(a, "deny")}>Decline</button></span>
-        </div>
-      ))}
-      {err && <div className="banner" role="alert">{err}</div>}
+    <section className={flat ? "xneeds2 flat" : "xneeds2"} aria-label="Needs you">
+      <AnimatePresence initial={false}>
+        {items.map((a) => {
+          let args: Record<string, unknown> = {}; try { args = JSON.parse(a.args); } catch { args = a.name === "bash" ? { command: a.args } : {}; }
+          const call = { id: a.id, name: a.name, args }, k = kindOf(call), isCmd = a.name === "bash";
+          return <Decide key={a.id} icon={k.icon} verb={k.verb} target={isCmd ? undefined : target(call)} cmd={isCmd ? String(args.command ?? a.args) : undefined}
+            sub={`${a.title}${a.unattended ? " · working on its own" : ""}`} session={false}
+            onDecide={async (d) => { await api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid: a.run_id, call_id: a.id }, json: { decision: d === "deny" ? "deny" : "allow" } }); onDone(); }} />;
+        })}
+      </AnimatePresence>
     </section>
   );
 }

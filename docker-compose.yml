@@ -29,7 +29,8 @@ services:
       WORKSPACE_DIR: /data/workspace
     ports: ["127.0.0.1:8000:8000"]       # published only for dictation (WebSocket); the API itself needs the key
     volumes:
-      - whisper:/data/whisper            # model cache for local speech-to-text (downloaded once)
+      - whisper:/data/whisper          # model cache for local speech-to-text (downloaded once)
+      - kokoro:/data/kokoro            # model cache for the local call voice (downloaded once)
       - workspace:/data/workspace        # named volume: no SELinux/uid problems on Fedora. To use a host folder instead: "./workspace:/data/workspace:z" (and chown it to uid 10001, or use podman's :U)
 
   front:
@@ -43,5 +44,6 @@ services:
 
 volumes:
   whisper:
+  kokoro:
   pgdata:
   workspace:

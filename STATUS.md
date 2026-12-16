@@ -44,3 +44,22 @@
 - Fixed: blank gaps in the chat (empty/HTML-only rounds; work now grouped per turn); composer now shrinks back after sending; runs that end without an answer say why (also after reload); model sheet fits on desktop and scrolls with a real wheel on mobile; Activity no longer an endless chain.
 - Verified: pytest (contract incl. new `usage.stop` and `events?days=`), tsc, next build, `npm run verify` with new checks (no blank turns, one work line per turn, stop reason shown, composer shrinks, model sheet fits / wheel-scrolls, activity bounded).
 - NOT verified: against the real back end and DeepSeek. The cause of the owner's blank gaps is a hypothesis (rounds whose text was empty or was tag-like and dropped by the Markdown renderer); the UI now shows whatever text exists, so a next occurrence will be visible instead of blank. Backend e2e against Postgres not re-run.
+
+## Voice calls (2026-12-16)
+- Verified: pytest (TTS cache/encoding/lang mapping, end_call only on calls, draft/task tools), contract regenerated, tsc, next build, `npm run verify` including a full call: open → spoken reply → approval by voice "não" (call continues) → approval "sim" → history kept and in order → 4 s of silence does not end it → "sim, pode encerrar" → agent ends the call. Kokoro measured here in Portuguese (voice pm_alex): ~14 s for the first sentence (model load, now pre-warmed in the background) then ~1.3 s per short sentence on a 2-core machine.
+- NOT verified: a real microphone (the test injects recognised text), echo/barge-in with speakers (use headphones if the agent interrupts itself), real cloud voices (OpenAI, ElevenLabs, Deepgram Aura: endpoints and voice lists written from documentation), the yes/no keywords with real speech, end-to-end latency on the owner's machine, the call on a phone.
+
+## Call fixes (2026-12-16, afternoon)
+- Fixed: calls stuck after the transcript (end-of-turn timer cancelled by Web Speech's empty partials). Test now goes through the real STT handler path.
+- Added: minimise to a pill and keep using the app (verified: navigate to Tasks via the sidebar/drawer, keep talking, reopen; the pill never covers the composer or the menu). Pop-out window (Document PiP) and phone media controls: written, NOT verified (headless Chrome can't open PiP; a playing media session stalls synthetic clicks there, so it is disabled under automation).
+- Fixed setup trap: new SECRET_KEY on an old database volume made stored keys unreadable silently. Now reused from ~/.config/lgtm-bot and warned about in logs, Home and Settings.
+
+## Hotfix (2026-12-16, 16:30): the back end did not start
+- Cause: in the previous delivery a new startup helper was inserted between `@asynccontextmanager` and `lifespan`, so the app crashed on startup ("The app is up, but the agent server is not answering"; provider presets missing because they come from the back end). Also two missing imports in `routes/data.py` (`asyncio`, `get_setting`) that would break the Kokoro download and the voice list.
+- Why tests missed it: unit tests never ran the real app lifespan, and the browser smoke test runs against the mock API.
+- Now verified on the real stack: back end started against PostgreSQL 16, `tests/e2e.py` (14 checks, fake provider) ALL OK, new `tests/test_startup.py` runs the real lifespan when `DATABASE_URL` is set, pyflakes shows no undefined names, and the production front end against the real back end loads every screen with no 5xx and shows the provider presets.
+- Rule going forward: before a delivery, run `test_startup.py` + `e2e.py` against a real database, not only the mock.
+
+## Call polish (2026-12-16, evening)
+- Verified (mock + fake STT through the real handlers): the agent's own words arriving late are not taken as the user; a real utterance right after still works; Allow from the minimised pill answers the approval; the pill keeps its size while the agent talks. Back-end unit tests unchanged (23 + startup).
+- NOT verified: echo with real speakers and microphones (the guard is word-overlap based; headphones remain the reliable fix), the pop-out window (headless Chrome cannot open it).

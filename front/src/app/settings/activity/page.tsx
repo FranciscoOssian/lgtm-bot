@@ -5,6 +5,7 @@ import Bar from "@/components/ui/Bar";
 import Chips from "@/components/ui/Chips";
 import { Group, Row } from "@/components/ui/List";
 import Sheet from "@/components/ui/Sheet";
+import CountUp from "@/components/ui/CountUp";
 import { ago, fmtCost } from "@/lib/api";
 import { Err, useGet } from "@/lib/ui";
 import { SetHead } from "../parts";
@@ -57,7 +58,7 @@ export default function Activity() {
       <Err msg={usage.error || events.error} />
       <Chips label="Period" value={days} onChange={setDays} options={PERIODS} />
       <section className="xcardbox" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div><div className="xbig xnum">{compact(tot.tokens)}</div><span className="xs">tokens · {tot.calls} {tot.calls === 1 ? "call" : "calls"}{tot.cost > 0 ? ` · about ${fmtCost(tot.cost)}` : ""}</span></div>
+        <div><div className="xbig xnum"><CountUp value={tot.tokens} format={compact} /></div><span className="xs">tokens · {tot.calls} {tot.calls === 1 ? "call" : "calls"}{tot.cost > 0 ? ` · about ${fmtCost(tot.cost)}` : ""}</span></div>
         {parts.length > 0 && <><Bar parts={parts} total={tot.tokens} /><div className="xleg">{parts.map((p, i) => <span key={p.key}><i className={"s" + (i % 5)} />{p.label} {compact(p.value)}</span>)}</div></>}
         {u && u.by_day.length > 1 && <div className="xdays" aria-hidden>{u.by_day.map((d) => <div key={d.day} title={`${d.day}: ${compact(d.tokens)} tokens`}><i style={{ height: `${Math.max(4, (d.tokens / maxDay) * 100)}%` }} /><span>{d.day.slice(8)}</span></div>)}</div>}
         {u && tot.tokens === 0 && <span className="xs">No model calls in this period.</span>}
@@ -73,7 +74,7 @@ export default function Activity() {
         <div className="xkinds">
           {KINDS.map((k) => { const n = byKind[k.key].length; return (
             <button key={k.key} className={"xkind " + k.tone + (n ? "" : " zero")} disabled={!n} onClick={() => setOpenKind(k.key)} aria-label={`${k.label}: ${n}`}>
-              <Icon n={k.icon} size={18} /><b className="xnum">{compact(n)}</b><span>{k.label}</span>
+              <Icon n={k.icon} size={18} /><b className="xnum"><CountUp value={n} format={compact} /></b><span>{k.label}</span>
             </button>); })}
         </div>
         {runs.length > 0 && <Group label="Recent runs">{runs.map((e) => { const st = String(e.payload?.stop ?? "completed"), ok = st === "completed";

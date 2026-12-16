@@ -128,6 +128,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/config/tts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Voice-out (calls) settings; keys masked */
+        get: operations["get_tts_cfg_api_config_tts_get"];
+        /** Set or remove the key of one cloud voice provider */
+        put: operations["put_tts_cfg_api_config_tts_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -811,6 +829,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Speak one sentence (audio bytes) */
+        post: operations["tts_speak_api_tts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/kokoro/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start the one-time download of the local voice model (~350 MB) */
+        post: operations["tts_kokoro_download_api_tts_kokoro_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which server-side voices can be used right now */
+        get: operations["tts_status_api_tts_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tts/voices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Voices for one engine */
+        get: operations["tts_voices_api_tts_voices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/usage/summary": {
         parameters: {
             query?: never;
@@ -988,6 +1074,25 @@ export interface components {
             /** Id */
             id: string | null;
             latest: components["schemas"]["BriefLatest"] | null;
+        };
+        /** CallEnd */
+        CallEnd: {
+            /**
+             * I
+             * @description Sequence number; resume with ?from=<i+1>
+             * @default null
+             */
+            i?: number | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason?: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "call_end";
         };
         /** CatalogEntry */
         CatalogEntry: {
@@ -1194,6 +1299,12 @@ export interface components {
         /** HomeOut */
         HomeOut: {
             brief: components["schemas"]["BriefState"];
+            /**
+             * Keys Unreadable
+             * @description Providers whose stored key cannot be decrypted (SECRET_KEY changed since it was saved)
+             * @default 0
+             */
+            keys_unreadable?: number;
             /** Main Id */
             main_id: string;
             /** Paused */
@@ -1586,6 +1697,13 @@ export interface components {
              * @default []
              */
             attachments?: components["schemas"]["Attachment"][];
+            /**
+             * Mode
+             * @description call = the user is on a voice call: short spoken replies, and the agent may end the call (only after the user agrees)
+             * @default chat
+             * @enum {string}
+             */
+            mode?: "chat" | "call";
             /** Text */
             text: string;
             /** Tz */
@@ -1696,6 +1814,12 @@ export interface components {
              * @description Masked key (••••1234). The real key is never returned.
              */
             key_hint: string;
+            /**
+             * Key Ok
+             * @description False when a key is stored but cannot be read: it was saved with a different SECRET_KEY. Enter it again.
+             * @default true
+             */
+            key_ok?: boolean;
             /**
              * Kind
              * @enum {string}
@@ -1894,7 +2018,7 @@ export interface components {
              */
             web?: "allow" | "ask" | "block";
         };
-        RunEvent: components["schemas"]["RunStart"] | components["schemas"]["MemoryRetrieval"] | components["schemas"]["AssistantStart"] | components["schemas"]["TextDelta"] | components["schemas"]["ReasoningDelta"] | components["schemas"]["ToolCallEv"] | components["schemas"]["ApprovalRequest"] | components["schemas"]["QuestionRequest"] | components["schemas"]["ToolResult"] | components["schemas"]["UsageEv"] | components["schemas"]["TodoUpdate"] | components["schemas"]["WorkspaceChanged"] | components["schemas"]["ErrorEv"] | components["schemas"]["Done"];
+        RunEvent: components["schemas"]["RunStart"] | components["schemas"]["MemoryRetrieval"] | components["schemas"]["AssistantStart"] | components["schemas"]["TextDelta"] | components["schemas"]["ReasoningDelta"] | components["schemas"]["ToolCallEv"] | components["schemas"]["ApprovalRequest"] | components["schemas"]["QuestionRequest"] | components["schemas"]["ToolResult"] | components["schemas"]["UsageEv"] | components["schemas"]["TodoUpdate"] | components["schemas"]["WorkspaceChanged"] | components["schemas"]["ErrorEv"] | components["schemas"]["CallEnd"] | components["schemas"]["Done"];
         /** RunStart */
         RunStart: {
             /**
@@ -2270,6 +2394,78 @@ export interface components {
              * @enum {string}
              */
             type: "tool_result";
+        };
+        /** TtsConfigIn */
+        TtsConfigIn: {
+            /**
+             * Api Key
+             * @description Omit to keep the stored key; empty string removes it
+             */
+            api_key?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Openai Base */
+            openai_base?: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "openai" | "elevenlabs" | "deepgram";
+        };
+        /** TtsConfigOut */
+        TtsConfigOut: {
+            /**
+             * Elevenlabs Model
+             * @default
+             */
+            elevenlabs_model?: string;
+            /**
+             * Key Hints
+             * @description Masked key per cloud provider (openai, elevenlabs, deepgram)
+             */
+            key_hints?: {
+                [key: string]: string;
+            };
+            /**
+             * Openai Base
+             * @description Base URL for an OpenAI-compatible speech endpoint; empty = api.openai.com
+             * @default
+             */
+            openai_base?: string;
+            /**
+             * Openai Model
+             * @default
+             */
+            openai_model?: string;
+        };
+        /** TtsIn */
+        TtsIn: {
+            /**
+             * Lang
+             * @default en
+             */
+            lang?: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "kokoro" | "openai" | "elevenlabs" | "deepgram";
+            /** Text */
+            text: string;
+            /** Voice */
+            voice?: string | null;
+        };
+        /** TtsStatus */
+        TtsStatus: {
+            deepgram: components["schemas"]["SttEngineStatus"];
+            elevenlabs: components["schemas"]["SttEngineStatus"];
+            kokoro: components["schemas"]["SttEngineStatus"];
+            openai: components["schemas"]["SttEngineStatus"];
+        };
+        /** TtsVoices */
+        TtsVoices: {
+            /** Voices */
+            voices: string[];
         };
         /** UpcomingTask */
         UpcomingTask: {
@@ -2710,6 +2906,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SttConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tts_cfg_api_config_tts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TtsConfigOut"];
+                };
+            };
+        };
+    };
+    put_tts_cfg_api_config_tts_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TtsConfigIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TtsConfigOut"];
                 };
             };
             /** @description Validation Error */
@@ -4217,6 +4466,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tts_speak_api_tts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TtsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/mpeg": string;
+                    "audio/wav": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tts_kokoro_download_api_tts_kokoro_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+        };
+    };
+    tts_status_api_tts_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TtsStatus"];
+                };
+            };
+        };
+    };
+    tts_voices_api_tts_voices_get: {
+        parameters: {
+            query: {
+                provider: "kokoro" | "openai" | "elevenlabs" | "deepgram";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TtsVoices"];
                 };
             };
             /** @description Validation Error */

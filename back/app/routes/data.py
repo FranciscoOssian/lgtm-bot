@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,13 +8,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
+from ..core import get_setting
 from ..db import get_session
 from ..memory import reembed_all, save_memory, search_memory
 from ..models import Conversation, Event, McpServer, Memory, Notification, Task, TaskRun, Usage
 from ..scheduler import compute_next, run_task
 from ..schemas import (BriefState, CatalogEntry, EventOut, HomeOut, McpCatalog, McpServerOut, MemoryOut, NotificationOut, Ok, PendingApproval, Reembedded,
-                       RegistrySearch, SttStatus, SttTicket, Started, TaskOut, TaskRunOut, UsageSummary)
-from .. import registry, stt
+                       RegistrySearch, SttStatus, SttTicket, Started, TaskOut, TaskRunOut, TtsIn, TtsStatus, TtsVoices, UsageSummary)
+from .. import registry, stt, tts
+from fastapi.responses import Response
 from ..security import encrypt_json, mint_ticket
 from ..tools import mcp_client
 
@@ -342,6 +345,37 @@ async def stt_status(s: AsyncSession = Depends(get_session)):
     return await stt.status(s)
 
 
+# ------------------------------------------------------------ voice out (calls)
+@r.get("/tts/status", response_model=TtsStatus, summary="Which server-side voices can be used right now")
+async def tts_status(s: AsyncSession = Depends(get_session)):
+    return await tts.status(s)
+
+
+@r.post("/tts/kokoro/download", response_model=Ok, summary="Start the one-time download of the local voice model (~350 MB)")
+async def tts_kokoro_download():
+    asyncio.create_task(tts.download_kokoro())
+    return {"ok": True}
+
+
+@r.get("/tts/voices", response_model=TtsVoices, summary="Voices for one engine")
+async def tts_voices(provider: Literal["kokoro", "openai", "elevenlabs", "deepgram"], s: AsyncSession = Depends(get_session)):
+    if provider == "kokoro":
+        return {"voices": tts.kokoro_voices()}
+    if provider == "elevenlabs":
+        return {"voices": await tts.elevenlabs_voices(await get_setting(s, "tts"))}
+    return {"voices": tts.VOICES[provider]}
+
+
+@r.post("/tts", response_class=Response, summary="Speak one sentence (audio bytes)",
+        responses={200: {"content": {"audio/mpeg": {"schema": {"type": "string", "format": "binary"}}, "audio/wav": {"schema": {"type": "string", "format": "binary"}}}}})
+async def tts_speak(b: TtsIn, s: AsyncSession = Depends(get_session)):
+    try:
+        audio, mime = await tts.speak(s, b.provider, b.text, b.voice, b.lang)
+    except tts.TtsError as e:
+        raise HTTPException(409, str(e))
+    return Response(audio, media_type=mime)
+
+
 @r.post("/stt/ticket", response_model=SttTicket)
 async def stt_ticket():
     return {"ticket": mint_ticket(60)}
@@ -374,7 +408,10 @@ async def home(s: AsyncSession = Depends(get_session)):
         latest = {"text": tr.output, "at": tr.started_at.isoformat()} if tr and tr.output else None
     unread = (await s.execute(select(func.count()).select_from(Notification).where(Notification.read.is_(False)))).scalar() or 0
     updates = (await s.execute(select(Notification).order_by(Notification.ts.desc()).limit(5))).scalars().all()
-    return {"paused": await agent_paused(s), "main_id": await main_conversation_id(s), "running": running, "pending_approvals": len(PENDING), "unread": unread,
+    from ..models import Provider
+    from ..security import decrypt
+    bad = sum(1 for p in (await s.execute(select(Provider))).scalars().all() if p.api_key_enc and not decrypt(p.api_key_enc))
+    return {"keys_unreadable": bad, "paused": await agent_paused(s), "main_id": await main_conversation_id(s), "running": running, "pending_approvals": len(PENDING), "unread": unread,
             "upcoming": [{"id": t.id, "title": t.title, "next_run_at": t.next_run_at.isoformat(), "trigger_type": t.trigger_type} for t in upcoming],
             "brief": {"enabled": bool(brief_task and brief_task.enabled), "id": brief_task.id if brief_task else None, "latest": latest},
             "updates": [{"id": n.id, "ts": n.ts.isoformat(), "title": n.title, "body": n.body[:240], "link": n.link, "read": n.read} for n in updates]}

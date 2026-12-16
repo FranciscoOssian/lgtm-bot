@@ -52,3 +52,17 @@ def test_draft_system_prompt_is_small_and_has_no_memory():
     conv = SimpleNamespace(kind="draft", summary="SECRET SUMMARY", todos=[])
     out = asyncio.run(build_system(None, conv, "every weekday find jobs", {"schedule": "ask"}, {}, None, "America/Fortaleza"))
     assert "SECRET SUMMARY" not in out and "relevant_memories" not in out and len(out) < 2000
+
+
+def test_end_call_only_exists_on_a_call():
+    from app.agent import visible_tools
+    base = dict(tctx=SimpleNamespace(active_servers=[], mcp_servers={}), rules={}, only_tools=None)
+    assert "end_call" not in visible_tools(SimpleNamespace(**base, call=False))
+    assert "end_call" in visible_tools(SimpleNamespace(**base, call=True))
+
+
+def test_end_call_emits_call_end():
+    events = []
+    async def emit(e): events.append(e)
+    asyncio.run(builtin.end_call({"reason": "user said yes"}, SimpleNamespace(emit=emit)))
+    assert events == [{"type": "call_end", "reason": "user said yes"}]

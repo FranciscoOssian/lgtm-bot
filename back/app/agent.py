@@ -98,6 +98,7 @@ class RC:  # per-run context handed to graph nodes through `config`
     task_run_id: str | None = None
     msg_ids: dict = field(default_factory=dict)
     only_tools: frozenset | None = None  # a draft chat sees only the task tools
+    call: bool = False                   # on a voice call: end_call exists only here
 
 
 class S(TypedDict, total=False):
@@ -146,6 +147,8 @@ def visible_tools(rc: RC) -> dict[str, Tool]:
     tools = {t.name: t for t in BUILTIN + mcp_tools_for(rc.tctx)}
     if rc.only_tools is not None:
         tools = {n: t for n, t in tools.items() if n in rc.only_tools}
+    if not getattr(rc, "call", False):
+        tools.pop("end_call", None)
     return {n: t for n, t in tools.items() if decide(t, rc.rules, set()) != "deny"}  # blocked tools are hidden (also saves tokens)
 
 
@@ -203,6 +206,13 @@ async def load_history(s, conv: Conversation, budget: int) -> list[dict]:
     return hist
 
 
+CALL_PROMPT = """
+
+You are on a live VOICE CALL with the user. Everything you write is read aloud.
+- Speak, don't write: short natural sentences, one idea each. No markdown, lists, tables, code blocks, links or emoji. Say numbers and names the way a person would.
+- Keep turns short (usually 1-3 sentences). If there is more, give the gist and offer the rest.
+- Before a tool that needs approval, say in a few words what you are about to do; the user answers by voice or by tapping. A declined action is NOT the end of the call: adapt and carry on.
+- Ending: when the user seems done, ASK first ("Shall we end the call here?"). Call end_call only after an explicit yes in the user's latest turn. Silence, no answer, unclear words or a declined action are never a yes. Say a short goodbye in the same turn."""
 TASK_TOOLS = frozenset({"list_tasks", "schedule_task", "update_task", "delete_task", "ask_user"})
 TASK_SYSTEM = """You only create, change, pause or delete the user's scheduled tasks. Do not do the task's work now.
 Turn what the user says into a task:
@@ -441,7 +451,7 @@ GRAPH = _g.compile()
 # ------------------------------------------------------------------ run lifecycle
 async def start_run(conv_id: str, user_text: str, attachments: list | None = None, *, headless: bool = False,
                     model_id: str | None = None, max_iter: int | None = None, token_budget: int | None = None,
-                    task_run_id: str | None = None, tz: str | None = None, add_user: bool = True) -> Run:
+                    task_run_id: str | None = None, tz: str | None = None, add_user: bool = True, call: bool = False) -> Run:
     st = get_settings()
     if MANAGER.active(conv_id):
         raise RuntimeError("a run is already active in this conversation")
@@ -469,12 +479,15 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
         rules = await get_rules(s)
         tz = tz or "UTC"
         system = await build_system(s, conv, user_text, rules, mcp, run, tz)
+        if call:
+            system += CALL_PROMPT
         is_draft = conv.kind == "draft"
         history = await load_history(s, conv, st.history_token_budget)
     await emit_event("conversation", conv_id, "routing", {"model": mc.label, **why})
     tctx = ToolContext(conv_id, st.workspace, run.emit, headless, task_run_id, st.tool_output_limit, st.tool_timeout_s, mcp, tz=tz)
     rc = RC(run, conv_id, rules, mc, prov, spec, system, tctx, max_iter or st.max_iterations, token_budget or st.run_token_budget,
             time.time() + st.run_timeout_s, task_run_id)
+    rc.call = call
     if is_draft:
         rc.only_tools = TASK_TOOLS
         rc.max_iter = min(rc.max_iter, 6)

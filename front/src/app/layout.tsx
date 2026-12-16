@@ -4,6 +4,7 @@ import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
 import PwaRegister from "@/components/PwaRegister";
 import Shell from "@/components/Shell";
+import CallHost from "@/lib/call/CallHost";
 
 export const metadata: Metadata = {
   title: "Agent", description: "A persistent, proactive personal agent",
@@ -20,7 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning className={GeistSans.variable}>
       <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head>
-      <body><PwaRegister /><Shell>{children}</Shell></body>
+      <body><PwaRegister /><Shell><CallHost>{children}</CallHost></Shell></body>
     </html>
   );
 }

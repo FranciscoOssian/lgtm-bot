@@ -87,6 +87,7 @@ class ProviderOut(BaseModel):
     base_url: str
     key_hint: str = Field(description="Masked key (••••1234). The real key is never returned.")
     enabled: bool
+    key_ok: bool = Field(True, description="False when a key is stored but cannot be read: it was saved with a different SECRET_KEY. Enter it again.")
 
 
 class PresetOut(BaseModel):
@@ -163,6 +164,27 @@ class SttConfigIn(BaseModel):
     api_key: str | None = Field(None, description="Omit to keep the stored key")
 
 
+class TtsConfigOut(BaseModel):
+    key_hints: dict[str, str] = Field(default_factory=dict, description="Masked key per cloud provider (openai, elevenlabs, deepgram)")
+    openai_base: str = Field("", description="Base URL for an OpenAI-compatible speech endpoint; empty = api.openai.com")
+    openai_model: str = ""
+    elevenlabs_model: str = ""
+
+
+class TtsConfigIn(BaseModel):
+    provider: Literal["openai", "elevenlabs", "deepgram"]
+    api_key: str | None = Field(None, max_length=400, description="Omit to keep the stored key; empty string removes it")
+    openai_base: str | None = Field(None, max_length=200)
+    model: str | None = Field(None, max_length=60)
+
+
+class TtsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    provider: Literal["kokoro", "openai", "elevenlabs", "deepgram"]
+    voice: str | None = Field(None, max_length=80)
+    lang: str = Field("en", max_length=12)
+
+
 class SttEngineStatus(BaseModel):
     ready: bool = Field(description="True when this engine can be used right now")
     detail: str = Field("", description="Short reason when not ready (e.g. 'no API key', 'faster-whisper is not installed')")
@@ -171,6 +193,17 @@ class SttEngineStatus(BaseModel):
 class SttStatus(BaseModel):
     deepgram: SttEngineStatus
     whisper: SttEngineStatus
+
+
+class TtsStatus(BaseModel):
+    kokoro: SttEngineStatus
+    openai: SttEngineStatus
+    elevenlabs: SttEngineStatus
+    deepgram: SttEngineStatus
+
+
+class TtsVoices(BaseModel):
+    voices: list[str]
 
 
 class SttTicket(BaseModel):
@@ -420,6 +453,7 @@ class HomeOut(BaseModel):
     upcoming: list[UpcomingTask]
     brief: BriefState
     updates: list[HomeUpdate]
+    keys_unreadable: int = Field(0, description="Providers whose stored key cannot be decrypted (SECRET_KEY changed since it was saved)")
 
 
 class FileEntry(BaseModel):
@@ -531,6 +565,11 @@ class RunUsage(BaseModel):
     calls: int = 0
 
 
+class CallEnd(_Ev):
+    type: Literal["call_end"]
+    reason: str = ""
+
+
 class Done(_Ev):
     type: Literal["done"]
     stop_reason: Literal["completed", "cancelled", "error", "max_iterations", "timeout", "budget"] | str
@@ -538,5 +577,5 @@ class Done(_Ev):
 
 
 RunEvent = Annotated[Union[RunStart, MemoryRetrieval, AssistantStart, TextDelta, ReasoningDelta, ToolCallEv, ApprovalRequest, QuestionRequest,
-                           ToolResult, UsageEv, TodoUpdate, WorkspaceChanged, ErrorEv, Done], Field(discriminator="type")]
+                           ToolResult, UsageEv, TodoUpdate, WorkspaceChanged, ErrorEv, CallEnd, Done], Field(discriminator="type")]
 RUN_EVENT_ADAPTER = TypeAdapter(RunEvent)

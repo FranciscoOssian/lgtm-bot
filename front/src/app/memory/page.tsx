@@ -6,6 +6,7 @@ import { Group, Row } from "@/components/ui/List";
 import Sheet from "@/components/ui/Sheet";
 import { ago, api, S } from "@/lib/api";
 import { Err, msgOf, useGet } from "@/lib/ui";
+import { useFresh } from "@/lib/hooks/useFresh";
 
 const KINDS: { value: string; label: string; icon: string }[] = [
   { value: "profile", label: "About you", icon: "user" }, { value: "semantic", label: "Facts", icon: "idea" }, { value: "project", label: "Projects", icon: "layers" },
@@ -54,6 +55,7 @@ export default function Memory() {
   const [open, setOpen] = useState<S["MemoryOut"] | null>(null), [adding, setAdding] = useState(false), [info, setInfo] = useState<string | null>(null), [err, setErr] = useState<string | null>(null);
   const counts = useMemo(() => { const c: Record<string, number> = {}; (all.data ?? []).forEach((m) => (c[m.kind] = (c[m.kind] ?? 0) + 1)); return c; }, [all.data]);
   const list = (searching ? hits.data : all.data)?.filter((m) => tab === "all" || m.kind === tab) ?? null;
+  const fresh = useFresh(all.data?.map((m) => m.id));
   const reload = () => { all.reload(); if (searching) hits.reload(); };
   const tabs = [{ value: "all", label: "All", count: all.data?.length }, ...KINDS.filter((k) => counts[k.value]).map((k) => ({ value: k.value, label: k.label, icon: k.icon, count: counts[k.value] }))];
 
@@ -64,7 +66,7 @@ export default function Memory() {
       <div className="xsearch"><Icon n="search" size={18} /><input type="search" aria-label="Search what it remembers" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="iconbtn" aria-label="Clear search" onClick={() => setQ("")}><Icon n="x" size={16} /></button>}</div>
       {(all.data?.length ?? 0) > 0 && <Chips label="Kind" value={tab} onChange={setTab} options={tabs} />}
       {list && list.length > 0 && (
-        <Group label="Memories">{list.map((m) => { const kd = kind(m.kind); return <Row key={m.id} icon={kd.icon} title={<span className="clamp2">{m.text}</span>} sub={`${kd.label} · ${ago(m.created_at)}`} onClick={() => setOpen(m)} chev />; })}</Group>
+        <Group label="Memories">{list.map((m) => { const kd = kind(m.kind); return <Row key={m.id} className={fresh.has(m.id) ? "fresh" : undefined} icon={kd.icon} title={<span className="clamp2">{m.text}</span>} sub={`${kd.label} · ${ago(m.created_at)}`} onClick={() => setOpen(m)} chev />; })}</Group>
       )}
       {list && list.length === 0 && (
         <div className="xempty"><Icon n="brain" size={30} /><span className="xt">{searching ? `Nothing about “${q.trim()}”` : "Nothing remembered yet"}</span>{!searching && <span>Say “remember that…” in a chat, or add something yourself.</span>}</div>

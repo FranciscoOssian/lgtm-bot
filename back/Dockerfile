@@ -9,8 +9,11 @@ RUN pip install -r requirements.txt
 # Optional local speech-to-text (Whisper). Never fails the build: without it the Voice setting just reports "not installed". --build-arg WITH_WHISPER=0 to skip.
 ARG WITH_WHISPER=1
 RUN if [ "$WITH_WHISPER" = "1" ]; then pip install faster-whisper || echo "faster-whisper could not be installed; local Whisper disabled"; fi
+# Optional local voice for calls (Kokoro, open weights). Model files (~350 MB) download on first use into /data/kokoro. --build-arg WITH_KOKORO=0 to skip.
+ARG WITH_KOKORO=1
+RUN if [ "$WITH_KOKORO" = "1" ]; then pip install kokoro-onnx || echo "kokoro-onnx could not be installed; local voice disabled"; fi
 COPY app ./app
-RUN useradd -m -u 10001 agent && mkdir -p /data/workspace /data/whisper && chown -R agent:agent /data /app
+RUN useradd -m -u 10001 agent && mkdir -p /data/workspace /data/whisper /data/kokoro && chown -R agent:agent /data /app
 USER agent
 ENV WORKSPACE_DIR=/data/workspace HOME=/home/agent
 EXPOSE 8000

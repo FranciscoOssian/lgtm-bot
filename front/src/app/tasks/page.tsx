@@ -8,6 +8,7 @@ import { api, S } from "@/lib/api";
 import { Err, msgOf, useGet } from "@/lib/ui";
 import { Draft, human, kindIcon } from "./model";
 import TaskComposer from "./TaskChat";
+import { useFresh } from "@/lib/hooks/useFresh";
 import { dotOf, TaskDetail, TaskForm } from "./TaskSheets";
 
 const when = (iso: string) => { const d = new Date(iso), t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), n = new Date(); const tom = new Date(n.getTime() + 864e5);
@@ -32,6 +33,7 @@ export default function Tasks() {
   };
   const sorted = useMemo(() => [...(data ?? [])].sort((a, b) => (+b.enabled - +a.enabled) || (a.next_run_at ?? "9").localeCompare(b.next_run_at ?? "9")), [data]);
   const open = data?.find((t) => t.id === openId) ?? null;
+  const fresh = useFresh(data?.map((t) => t.id));
   const strip = (t: S["TaskOut"]) => (runs[t.id] ?? []).slice().sort((a, b) => a.started_at.localeCompare(b.started_at)).slice(-7).map(dotOf);
 
   return (
@@ -42,7 +44,7 @@ export default function Tasks() {
       {data && data.length === 0 && <div className="xempty"><Icon n="clock" size={30} /><span className="xt">No tasks yet</span><span>Say or type one above. It keeps running when this tab is closed.</span></div>}
       {sorted.length > 0 && (
         <Group label="Tasks">{sorted.map((t) => (
-          <Row key={t.id} icon={kindIcon(t)} tone={t.status === "failed" ? "err" : undefined} title={t.title}
+          <Row key={t.id} className={fresh.has(t.id) ? "fresh" : undefined} icon={kindIcon(t)} tone={t.status === "failed" ? "err" : undefined} title={t.title}
             sub={t.enabled ? (t.next_run_at ? when(t.next_run_at) : human(t)) : "Paused"} sub2={t.enabled && t.next_run_at ? human(t) : undefined}
             right={<span className="row" style={{ gap: 12 }}><RunStrip runs={strip(t)} empty="" /><span onClick={(e) => e.stopPropagation()}><Switch checked={t.enabled} onChange={(v) => toggle(t, v)} label={`${t.title} on or off`} /></span></span>}
             onClick={() => setOpenId(t.id)} />

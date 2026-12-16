@@ -39,7 +39,7 @@ async function spinnerMoves(page, tag) {
   if (a === b) fail(`${tag}: spinner is not moving (${a})`);
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 
 for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, false], ["mobile", { width: 390, height: 844 }, true]]) {
   console.log(`# ${name}`);
@@ -92,9 +92,10 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.screenshot({ path: `${OUT}${name}-approval.png` });
       const allow = page.locator(".xask button:has-text('Allow')").first();
       if (!(await allow.isVisible())) fail(`${name}: Allow button not visible`);
-      else { const hitOk = await allow.evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") === b; }); if (!hitOk) fail(`${name}: Allow button is covered`); await allow.click(); }
+      else { const hitOk = await allow.evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") === b; }); if (!hitOk) fail(`${name}: Allow button is covered`); await allow.click();
+        await page.waitForSelector(".xask .btn.ok", { timeout: 400 }).catch(() => fail(`${name}: Allow does not show its confirmation state`)); }
       await page.waitForSelector("text=Approved and done.", { timeout: 6000 }).catch(() => fail(`${name}: run did not continue after approval`));
-      if (await page.locator(".xask").count()) fail(`${name}: approval card stayed after answering`);
+      await page.waitForSelector(".xask", { state: "detached", timeout: 3000 }).catch(() => fail(`${name}: approval card stayed after answering`));
       // hit-test: composer send button must be the topmost element at its centre
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
       if (!hit) fail(`${name}: send button is covered by another element`);
@@ -135,6 +136,77 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       { const need = await page.evaluate(() => { const b = document.querySelector(".sx-body"); return b ? b.scrollHeight - b.clientHeight : 0; }); if (need > 1) fail(`${name}: new task form needs ${need}px of scroll; it should fit`); }
       if (await page.locator("[role=dialog] textarea").isVisible()) { await page.screenshot({ path: `${OUT}${name}-task-new.png` }); await dialogScrolls(page, `${name} new task`); } else fail(`${name}: new task sheet did not open`);
       await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      // voice call: same agent by voice. Utterances are injected (no real microphone here); the voice is the mock's short tone.
+      await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+      await page.evaluate(() => { localStorage.setItem("speak.v1", JSON.stringify({ engine: "kokoro" })); localStorage.setItem("call.fakestt", "1"); });
+      await page.click("button[aria-label='Start a call']").catch(() => fail(`${name}: no call button in the chat`));
+      await page.waitForSelector(".xcall", { timeout: 3000 }).catch(() => fail(`${name}: call screen did not open`)); await page.waitForTimeout(900);
+      const ph = () => page.evaluate(() => window.__call?.phase());
+      const hear = (t) => page.evaluate((t) => { window.__stt.partial(t.split(" ")[0]); window.__stt.final(t); window.__stt.partial(""); }, t);
+      await page.waitForFunction(() => window.__call?.phase() === "listening", null, { timeout: 4000 }).catch(() => fail(`${name}: call never started listening`));
+      await page.screenshot({ path: `${OUT}${name}-call-listening.png` });
+      // minimise, move around the app, keep talking, come back
+      await page.click("button[aria-label^='Minimise the call']"); await page.waitForTimeout(700);
+      if (await page.locator(".xcall").count()) fail(`${name}: minimising left the full call screen up`);
+      if (!(await page.locator(".xpill").isVisible())) fail(`${name}: no floating call pill after minimising`);
+      await page.screenshot({ path: `${OUT}${name}-call-pill.png` });
+      { const ok = await page.evaluate(() => { const b = document.querySelector("textarea[aria-label=Message]"), s = document.querySelector("button[aria-label=Send], button[aria-label=Stop]"); return [b, s].every((e) => { if (!e) return true; const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t === e || e.contains(t); }); });
+        if (!ok) fail(`${name}: the call pill covers the chat composer`); }
+      if (mobile) { await page.click("button[aria-label='Open menu']"); await page.waitForTimeout(450); }
+      { const sel = "aside a[href='/tasks']";
+        const top = await page.evaluate((sel) => { const a = document.querySelector(sel); const r = a.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e === a || a.contains(e) ? "ok" : (e?.className?.toString() || e?.tagName); }, sel);
+        if (top !== "ok") { fail(`${name}: with the call minimised, ${top} covers the navigation`); await page.screenshot({ path: `${OUT}${name}-call-covered.png` }); }
+        await page.click(sel, { timeout: 3000 }).catch(() => fail(`${name}: navigation is not clickable while a call is minimised`)); }
+      await page.waitForURL("**/tasks"); await page.waitForTimeout(600);
+      if (!(await page.locator(".xpill").isVisible())) fail(`${name}: the call did not survive navigating to another page`);
+      await hear("find new jobs"); await page.waitForFunction(() => ["thinking", "speaking"].includes(window.__call.phase()), null, { timeout: 4000 }).catch(() => fail(`${name}: talking while minimised did nothing`));
+      await page.waitForFunction(() => window.__call.phase() === "listening", null, { timeout: 8000 }).catch(() => {});
+      await page.screenshot({ path: `${OUT}${name}-call-pill-tasks.png` });
+      await page.locator(".xpill .mid").click({ timeout: 3000 }).catch(() => fail(`${name}: the call pill is not clickable`)); await page.waitForSelector(".xcall", { timeout: 3000 }).catch(() => fail(`${name}: tapping the pill does not reopen the call`)); await page.waitForTimeout(700);
+      await hear("find new jobs");
+      await page.waitForSelector(".xcall-cap .agent", { timeout: 5000 }).then(() => page.screenshot({ path: `${OUT}${name}-call-speaking.png` })).catch(() => fail(`${name}: the agent's spoken sentence never showed`));
+      await page.waitForFunction(() => window.__call.phase() === "listening", null, { timeout: 8000 }).catch(async () => fail(`${name}: call did not return to listening after speaking (phase ${await ph()})`));
+      { // its own voice coming back through the speakers, recognised late: must NOT become your turn
+        const before = await page.locator(".xcall-hist li.you").count();
+        await page.evaluate(() => { window.__stt.final("vagas novas de C sharp a primeira é na Northwind"); window.__stt.partial(""); }); await page.waitForTimeout(1400);
+        if ((await page.locator(".xcall-hist li.you").count()) !== before || !(await page.evaluate(() => window.__call.echoDropped()))) fail(`${name}: the agent's own voice (echo) was taken as the user speaking`); }
+      await hear("deploy the portfolio please");
+      await page.waitForSelector(".xcall-ask", { timeout: 5000 }).catch(() => fail(`${name}: approval did not appear on the call`)); await page.waitForTimeout(500);
+      await page.screenshot({ path: `${OUT}${name}-call-approval.png` });
+      { const fit = await page.evaluate(() => { const s = document.querySelector(".xcall-scroll"), st = document.querySelector(".xcall-stage"); return st.offsetHeight <= innerHeight + 1 && Math.abs(s.scrollHeight - s.clientHeight - s.scrollTop) < 2 ? true : st.offsetHeight; });
+        if (fit !== true) fail(`${name}: with an approval open the call stage is taller than the screen (${fit}px)`); }
+      await hear("hmm maybe"); await page.waitForTimeout(1300);
+      if (!(await page.locator(".xcall-cap .hint").count())) fail(`${name}: an unclear spoken answer gives no hint`);
+      await hear("não"); await page.waitForSelector(".xcall-ask", { state: "detached", timeout: 3000 }).catch(() => fail(`${name}: spoken "no" did not answer the approval`));
+      await page.waitForTimeout(1500);
+      if (!(await page.locator(".xcall").count())) fail(`${name}: declining an action ended the call`);
+      await page.waitForFunction(() => window.__call.phase() === "listening", null, { timeout: 8000 }).catch(() => {});
+      await hear("deploy the portfolio please"); await page.waitForSelector(".xcall-ask", { timeout: 5000 });
+      await page.click("button[aria-label^='Minimise the call']"); await page.waitForTimeout(600);
+      { const w0 = await page.locator(".xpill").evaluate((e) => e.getBoundingClientRect().width);
+        if (!(await page.locator(".xpill .r.yes").isVisible())) fail(`${name}: the pill has no Allow button while an action waits`);
+        await page.screenshot({ path: `${OUT}${name}-call-pill-ask.png` });
+        await page.click(".xpill .r.yes").catch(() => fail(`${name}: pill Allow not clickable`));
+        await page.waitForSelector(".xpill .r.yes", { state: "detached", timeout: 3000 }).catch(() => fail(`${name}: Allow on the pill did not answer the approval`));
+        await page.waitForFunction(() => window.__call.phase() === "speaking", null, { timeout: 5000 }).catch(() => {});
+        const w1 = await page.locator(".xpill").evaluate((e) => e.getBoundingClientRect().width);
+        const fits = await page.locator(".xpill").evaluate((e) => [...e.querySelectorAll("button")].every((b) => { const r = b.getBoundingClientRect(), p = e.getBoundingClientRect(); return r.right <= p.right + 1; }));
+        if (Math.abs(w1 - w0) > 2 || !fits) fail(`${name}: the pill changes size or pushes its buttons out while it talks (${w0} → ${w1})`); }
+      await page.click(".xpill .mid"); await page.waitForSelector(".xcall", { timeout: 3000 }); await page.waitForTimeout(500);
+      await page.waitForFunction(() => window.__call.phase() === "listening", null, { timeout: 8000 }).catch(() => {});
+      { const h = await page.evaluate(() => { const s = document.querySelector(".xcall-scroll"), st = document.querySelector(".xcall-stage").getBoundingClientRect(); return { hist: document.querySelectorAll(".xcall-hist li").length, scroll: s.scrollHeight > s.clientHeight, stage: st.bottom <= innerHeight + 1 && st.top >= -1, sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
+        if (h.hist < 4 || !h.scroll) fail(`${name}: call history is not kept above the stage (${JSON.stringify(h)})`); if (!h.stage) fail(`${name}: call stage is not fully on screen`); if (!h.sw) fail(`${name}: call screen overflows sideways`); }
+      { const order = await page.evaluate(() => [...document.querySelectorAll(".xcall-hist li")].map((l) => l.textContent));
+        const i1 = order.findIndex((x) => x.includes("Vou publicar")), i2 = order.findIndex((x) => x.startsWith("Declined"));
+        if (i1 < 0 || i2 < 0 || i1 > i2) fail(`${name}: call history is out of order (what it said should come before the decision)`); }
+      await page.waitForFunction(() => window.__call.phase() === "listening", null, { timeout: 8000 }).catch(() => {});
+      if (!(await page.locator(".xcall-hist li.step:has-text('Allowed')").count()) || !(await page.locator(".xcall-hist li.step:has-text('Declined')").count())) fail(`${name}: approvals are not recorded in the call history`);
+      await page.evaluate(() => { document.querySelector(".xcall-scroll").scrollTop = 0; }); await page.waitForTimeout(300); await page.screenshot({ path: `${OUT}${name}-call-history.png` });
+      await page.evaluate(() => { const s = document.querySelector(".xcall-scroll"); s.scrollTop = s.scrollHeight; });
+      await page.waitForTimeout(4000);   // silence: must NOT end the call
+      if (!(await page.locator(".xcall").count())) fail(`${name}: silence ended the call`);
+      await hear("sim, pode encerrar"); await page.waitForSelector(".xcall", { state: "detached", timeout: 8000 }).catch(() => fail(`${name}: the call did not end after the agent's end_call`));
+      await page.evaluate(() => { localStorage.removeItem("call.fakestt"); });
       // task chat: describe → throw-away chat schedules it → close deletes the chat, the task stays
       await page.goto(BASE + "/tasks", { waitUntil: "networkidle" });
       const before = await page.locator(".xrow").count();

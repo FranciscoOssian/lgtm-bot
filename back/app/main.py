@@ -1,3 +1,4 @@
+import logging
 import asyncio, hmac
 from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket
@@ -15,12 +16,29 @@ from .security import require_api_key
 from .stt import stt_socket
 
 
+async def _warn_unreadable_keys() -> None:
+    """The commonest setup trap: a new .env (new SECRET_KEY) on an old database volume. Say it plainly in the logs; the UI says it too."""
+    from sqlalchemy import select
+    from .db import SessionLocal
+    from .models import Provider
+    from .security import decrypt
+    try:
+        async with SessionLocal() as s:
+            bad = [p.name for p in (await s.execute(select(Provider))).scalars().all() if p.api_key_enc and not decrypt(p.api_key_enc)]
+        if bad:
+            logging.getLogger("setup").warning("Stored API keys for %s cannot be read: SECRET_KEY changed since they were saved. "
+                                               "Restore the old SECRET_KEY in .env, or enter the keys again in Settings → Models.", ", ".join(bad))
+    except Exception:  # noqa: BLE001 - a warning must never stop startup
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     st = get_settings()
     if st.secret_key == "change-me" or st.api_key == "change-me":
         raise RuntimeError("Set SECRET_KEY and API_KEY (run ./setup.sh, or set them in the environment)")
     await init_db()
+    await _warn_unreadable_keys()
     st.workspace  # ensure exists
     registry.cache.kick()  # warm the MCP registry snapshot in the background; never blocks startup
     worker = asyncio.create_task(run_worker()) if st.embedded_worker else None

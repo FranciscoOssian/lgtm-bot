@@ -42,6 +42,7 @@ class MsgIn(BaseModel):
     text: str = Field(max_length=100_000)
     attachments: list[Attachment] = []
     tz: str | None = Field(None, max_length=60)
+    mode: Literal["chat", "call"] = Field("chat", description="call = the user is on a voice call: short spoken replies, and the agent may end the call (only after the user agrees)")
 
 
 @r.get("/conversations", response_model=list[ConversationOut], summary="List channels (not the main thread)")
@@ -99,7 +100,7 @@ async def delete_conversation(cid: str, s: AsyncSession = Depends(get_session)):
 @r.post("/conversations/{cid}/messages", response_model=RunStarted, status_code=200, summary="Send a message; the run continues server-side")
 async def send_message(cid: str, body: MsgIn):
     try:
-        run = await start_run(cid, body.text, [a.model_dump() for a in body.attachments], tz=body.tz)
+        run = await start_run(cid, body.text, [a.model_dump() for a in body.attachments], tz=body.tz, call=body.mode == "call")
     except LookupError:
         raise HTTPException(404, "conversation not found")
     except RuntimeError as e:

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { fmtCost } from "@/lib/api";
 import type { Msg, ToolCall } from "@/lib/types";
 import Icon from "./Icons";
+import Decide from "./Decide";
 import Markdown from "./Markdown";
 import { kindOf, stateOf, target } from "./steps";
 import Spinner, { DrawCheck, useElapsed } from "./ui/Spinner";
@@ -54,23 +55,12 @@ function StepRow({ s }: { s: Step }) {
   );
 }
 
-/** What needs you, outside every fold: the action as an icon + words, the exact command when it is a command, two buttons. */
+/** What needs you, outside every fold: scrolls itself into view, then the shared decision card. */
 function Ask({ call, onApprove }: { call: ToolCall; onApprove: (id: string, d: Decision) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const t = setTimeout(() => ref.current?.scrollIntoView({ block: "end", behavior: "smooth" }), 80); return () => clearTimeout(t); }, []);
   const k = kindOf(call), isCmd = call.name === "bash";
-  return (
-    <motion.div ref={ref} className="xask" role="alertdialog" aria-label={`${k.verb} ${target(call)}: needs your approval`}
-      initial={{ opacity: 0, y: 14, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 420, damping: 32 }}>
-      <div className="top"><span className="lead"><Icon n={k.icon} size={20} /></span><span className="tx"><b>{k.verb}</b> {!isCmd && <span>{target(call)}</span>}</span><Icon n="hand" size={18} /></div>
-      {isCmd && <code className="cmd">{String((call.args as { command?: string }).command ?? "")}</code>}
-      <div className="btns">
-        <button className="btn primary" onClick={() => onApprove(call.id, "allow")}><Icon n="check" size={16} />Allow</button>
-        <button className="btn" onClick={() => onApprove(call.id, "deny")}><Icon n="x" size={16} />Decline</button>
-      </div>
-      <button className="always" onClick={() => onApprove(call.id, "allow_session")}>Always allow this in this chat</button>
-    </motion.div>
-  );
+  return <div ref={ref} style={{ scrollMarginBottom: 16 }}><Decide icon={k.icon} verb={k.verb} target={isCmd ? undefined : target(call)} cmd={isCmd ? String((call.args as { command?: string }).command ?? "") : undefined} onDecide={(d) => onApprove(call.id, d)} /></div>;
 }
 
 /**

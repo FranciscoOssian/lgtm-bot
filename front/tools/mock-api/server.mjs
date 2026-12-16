@@ -29,7 +29,7 @@ const state = {
     { id: "m3", role: "user", text: "Now check five more sites", reasoning: "", tool_calls: [], attachments: [], created_at: now() },
     { id: "m4", role: "assistant", text: "", reasoning: "", tool_calls: [{ id: "t2", name: "web_fetch", args: { url: "https://example.org" }, result: "timeout", is_error: true, duration_ms: 3000 }], attachments: [], created_at: now(), model: "demo", usage: { input: 1300, output: 20, cached: 0, cost: 0, duration_ms: 400, stop: "max_iterations" } },
   ] },
-  runs: {}, askRuns: {}, waiters: {}, drafts: {}, rules: { files_read: "allow", files_write: "ask", commands: "block", web: "allow", connectors_read: "allow", connectors_write: "ask", schedule: "ask" },
+  runs: {}, askRuns: {}, waiters: {}, drafts: {}, callRuns: {}, rules: { files_read: "allow", files_write: "ask", commands: "block", web: "allow", connectors_read: "allow", connectors_write: "ask", schedule: "ask" },
   agent: { name: "Agent", paused: false }, brief: false,
   mcp: [
     { id: "m0", slug: "time", name: "Time & Timezones", description: "", transport: "stdio", command: "npx", args: ["-y", "@demo/time"], url: null, env_keys: [], enabled: true, status: "connected", last_error: null, tools: DEMO_TOOLS, tool_policy: {}, catalog_id: "time" },
@@ -52,7 +52,7 @@ state.memories = [
   { id: "mem2", kind: "project", text: "Building a personal agent: Python back end, Next.js front end.", source: "chat", created_at: now(), embedded: false, invalidated: false, project: null, score: null },
   { id: "mem3", kind: "semantic", text: "Gym every day from 19:00 to 20:30.", source: "chat", created_at: now(), embedded: false, invalidated: false, project: null, score: null },
 ];
-const home = () => ({ paused: state.agent.paused, main_id: MAIN, pending_approvals: 1, unread: 1, running: [], brief: { enabled: state.brief, latest: state.brief ? { at: now(), text: "**Today:** 2 decisions waiting." } : null },
+const home = () => state.prettyHome ? state.prettyHome() : ({ paused: state.agent.paused, main_id: MAIN, pending_approvals: 1, unread: 1, running: [], brief: { enabled: state.brief, latest: state.brief ? { at: now(), text: "**Today:** 2 decisions waiting." } : null },
   upcoming: [{ id: "tk1", title: "Weekly review", next_run_at: new Date(Date.now() + 3600e3).toISOString() }], updates: [{ id: "n1", title: "Finished research", body: "Three options saved.", ts: now(), read: false, link: "/c/" + CH }] });
 
 const sse = (res, events) => {
@@ -61,9 +61,13 @@ const sse = (res, events) => {
   res.on("close", () => clearInterval(t));
 };
 
+if (process.env.MOCK_PRETTY) (await import("./pretty.mjs")).default(state, { now, MAIN, CH });
+
+const toneWav = (secs = 0.5) => { const sr = 16000, n = Math.floor(sr * secs), b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / sr) * 8000 * Math.sin((Math.PI * i) / n)), 44 + i * 2); return b; };
 const routes = [
   ["GET", /^\/api\/home$/, () => home()],
-  ["GET", /^\/api\/approvals$/, () => [{ id: "t9", run_id: "r9", conversation_id: CH, name: "bash", args: "ls -la", title: "Job search", ts: Date.now() / 1000, unattended: true, where: "/c/" + CH }]],
+  ["GET", /^\/api\/approvals$/, () => state.approvals ?? [{ id: "t9", run_id: "r9", conversation_id: CH, name: "bash", args: "ls -la", title: "Job search", ts: Date.now() / 1000, unattended: true, where: "/c/" + CH }]],
   ["GET", /^\/api\/conversations$/, () => state.convs],
   ["GET", /^\/__mock\/state$/, () => ({ drafts: Object.keys(state.drafts).length, deletedDrafts: state.deletedDrafts ?? 0, convs: state.convs.length })],
   ["GET", /^\/api\/main$/, () => ({ id: MAIN, kind: "main", title: "Main", pinned: false, model_config_id: null, updated_at: now(), todos: [] })],
@@ -71,7 +75,7 @@ const routes = [
   ["POST", /^\/api\/conversations$/, async (m, req) => { const b = await readBody(req); if (b.purpose === "task") { const d = { id: "draft-" + Date.now(), kind: "draft", title: "Task draft", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.drafts[d.id] = d; state.messages[d.id] = []; return d; }
     const c = { id: "ch-" + (state.convs.length + 1), kind: "channel", title: b.title ?? "New channel", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.convs.push(c); state.messages[c.id] = []; return c; }],
   ["DELETE", /^\/api\/conversations\/([^/]+)$/, (m) => { delete state.drafts[m[1]]; state.deletedDrafts = (state.deletedDrafts ?? 0) + (m[1].startsWith("draft-") ? 1 : 0); state.convs = state.convs.filter((c) => c.id !== m[1]); return { ok: true }; }],
-  ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, async (m, req) => { const b = await readBody(req); (state.messages[m[1]] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() }); const rid = "run-" + Date.now(); state.runs[rid] = m[1]; if (/approve/i.test(b.text)) state.askRuns[rid] = true; return { run_id: rid, conversation_id: m[1] }; }],
+  ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, async (m, req) => { const b = await readBody(req); (state.messages[m[1]] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() }); const rid = "run-" + Date.now(); state.runs[rid] = m[1]; if (b.mode === "call") state.callRuns[rid] = b.text; else if (/approve/i.test(b.text)) state.askRuns[rid] = true; return { run_id: rid, conversation_id: m[1] }; }],
   ["GET", /^\/api\/config\/rules$/, () => state.rules],
   ["PUT", /^\/api\/config\/rules$/, async (m, req) => (state.rules = await readBody(req))],
   ["GET", /^\/api\/config\/agent$/, () => state.agent],
@@ -96,10 +100,10 @@ const routes = [
   ["POST", /^\/api\/memories$/, async (m, req) => { const b = await readBody(req); const o = { id: "mem" + Date.now(), kind: b.kind ?? "semantic", text: b.text, source: "user", created_at: now(), embedded: false, invalidated: false, project: null, score: null }; state.memories.unshift(o); return o; }],
   ["PUT", /^\/api\/memories\/([^/]+)$/, async (m, req) => { const o = state.memories.find((x) => x.id === m[1]); Object.assign(o, await readBody(req)); return o; }],
   ["DELETE", /^\/api\/memories\/([^/]+)$/, (m) => { state.memories = state.memories.filter((x) => x.id !== m[1]); return { ok: true }; }],
-  ["GET", /^\/api\/events$/, () => [
+  ["GET", /^\/api\/events$/, () => state.events ?? [
     { id: 4, type: "provider_error", scope_type: "run", scope_id: "r1", ts: now(), payload: { error: "timeout" } }, { id: 3, type: "approval", scope_type: "run", scope_id: "r1", ts: now(), payload: { tool: "bash" } },
     { id: 2, type: "run_end", scope_type: "conversation", scope_id: "ch-1", ts: now(), payload: { stop: "completed", input: 1200, output: 80 } }, { id: 5, type: "run_end", scope_type: "conversation", scope_id: "ch-1", ts: now(), payload: { stop: "max_iterations", input: 1300, output: 20 } }, { id: 6, type: "tool_call", scope_type: "conversation", scope_id: "ch-1", ts: now(), payload: { tool: "web_fetch" } }, { id: 1, type: "model_call", scope_type: "run", scope_id: "r1", ts: now(), payload: { model: "demo", ms: 900 } }]],
-  ["GET", /^\/api\/usage\/summary$/, () => ({ by_day: [1, 2, 3, 4, 5, 6, 7].map((d) => ({ day: "2026-01-0" + d, tokens: 1200 * d, cost: 0.01 * d })), by_model: [{ provider: "Demo", model: "demo-chat", purpose: "chat", calls: 9, input: 8000, output: 3000, cached: 100, avg_ms: 800, cost: 0.12 }, { provider: "Demo", model: "demo-small", purpose: "memory", calls: 4, input: 2000, output: 500, cached: 0, avg_ms: 300, cost: 0 }], recent: [] })],
+  ["GET", /^\/api\/usage\/summary$/, () => state.usage ?? ({ by_day: [1, 2, 3, 4, 5, 6, 7].map((d) => ({ day: "2026-01-0" + d, tokens: 1200 * d, cost: 0.01 * d })), by_model: [{ provider: "Demo", model: "demo-chat", purpose: "chat", calls: 9, input: 8000, output: 3000, cached: 100, avg_ms: 800, cost: 0.12 }, { provider: "Demo", model: "demo-small", purpose: "memory", calls: 4, input: 2000, output: 500, cached: 0, avg_ms: 300, cost: 0 }], recent: [] })],
   ["GET", /^\/api\/providers$/, () => state.providers],
   ["POST", /^\/api\/providers$/, async (m, req) => { const b = await readBody(req); const p = { id: "p" + (state.providers.length + 1), name: b.name, kind: b.kind, base_url: b.base_url, key_hint: "…" + String(b.api_key).slice(-4), enabled: true }; state.providers.push(p); return p; }],
   ["DELETE", /^\/api\/providers\/([^/]+)$/, (m) => { state.providers = state.providers.filter((x) => x.id !== m[1]); state.models = state.models.filter((x) => x.provider_id !== m[1]); return { ok: true }; }],
@@ -119,16 +123,38 @@ const routes = [
   ["GET", /^\/api\/stt\/status$/, () => ({ deepgram: { ready: false, detail: "no API key" }, whisper: { ready: true, detail: "" } })],
   ["POST", /^\/api\/brief$/, async (m, req) => { const b = await readBody(req); state.brief = !!b.enabled; return state.tasks[0]; }],
   ["GET", /^\/api\/files$/, () => [{ path: "notes.md", dir: false, size: 120 }]],
+  ["GET", /^\/api\/tts\/status$/, () => ({ kokoro: { ready: true, detail: "" }, openai: { ready: false, detail: "no API key" }, elevenlabs: { ready: false, detail: "no API key" }, deepgram: { ready: false, detail: "no API key" } })],
+  ["GET", /^\/api\/tts\/voices$/, () => ({ voices: ["pm_alex", "pf_dora", "am_michael", "af_heart"] })],
+  ["GET", /^\/api\/config\/tts$/, () => ({ key_hints: state.ttsKeys ?? {}, openai_base: "", openai_model: "", elevenlabs_model: "" })],
+  ["PUT", /^\/api\/config\/tts$/, async (m, req) => { const b = await readBody(req); state.ttsKeys = { ...(state.ttsKeys ?? {}), [b.provider]: "…" + String(b.api_key ?? "").slice(-4) }; return { key_hints: state.ttsKeys, openai_base: b.openai_base ?? "", openai_model: "", elevenlabs_model: "" }; }],
+  ["POST", /^\/api\/tts\/kokoro\/download$/, () => ({ ok: true })],
+  ["POST", /^\/api\/tts$/, async (m, req, res) => { await readBody(req); res.writeHead(200, { "content-type": "audio/wav" }); res.end(toneWav(0.45)); return "STREAM"; }],
+  ["POST", /^\/api\/runs\/([^/]+)\/cancel$/, () => ({ ok: true })],
   ["POST", /^\/api\/runs\/([^/]+)\/approvals\/([^/]+)$/, async (m, req) => { const b = await readBody(req); state.waiters[m[1]]?.(b.decision); return { ok: true }; }],
   ["GET", /^\/api\/runs\/([^/]+)\/stream$/, (m, req, res) => {
+    if (state.callRuns[m[1]] !== undefined) { // a voice-call turn: spoken text, an approval when asked to deploy, end_call after a yes
+      const text = state.callRuns[m[1]]; delete state.callRuns[m[1]]; const cid = state.runs[m[1]], mid = "v" + Date.now();
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      const w = (e) => res.write(`data: ${JSON.stringify(e)}\n\n`), say = (t, id = mid) => { w({ type: "assistant_start", message_id: id, model: "demo" }); t.split(/(?<=[.!?]) /).forEach((x) => w({ type: "text_delta", delta: x + " " })); };
+      const end = (t) => { (state.messages[cid] ??= []).push({ id: mid, role: "assistant", text: t, reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo" }); w({ type: "done", stop_reason: "completed" }); res.end(); };
+      w({ type: "run_start", run_id: m[1] });
+      if (/deploy/i.test(text)) {
+        const call = { id: "cb" + mid, name: "bash", args: { command: "npm run build && vercel --prod" } };
+        say("Vou publicar o portfólio."); w({ type: "tool_call", ...call }); w({ type: "approval_request", id: call.id, name: call.name, args: call.args });
+        state.waiters[m[1]] = (d) => { delete state.waiters[m[1]]; w({ type: "tool_result", id: call.id, result: d === "deny" ? "denied" : "deployed", is_error: d === "deny", duration_ms: 5 });
+          const t = d === "deny" ? "Tudo bem, não publiquei. Quer mudar algo antes?" : "Publicado. Está no ar."; say(t, mid + "b"); end(t); };
+      } else if (/(sim|yes).*(encerr|end|deslig)|pode desligar/i.test(text)) { say("Combinado. Até mais!"); w({ type: "call_end", reason: "user said yes" }); end("Combinado. Até mais!"); }
+      else { const t = "Achei três vagas novas de C sharp. A primeira é na Northwind. Quer que eu continue?"; say(t); end(t); }
+      return "STREAM";
+    }
     if (String(state.runs[m[1]]).startsWith("draft-")) { // the task chat: schedules a task and confirms in one line
       const cid = state.runs[m[1]], mid = "d" + Date.now(), call = { id: "sc" + mid, name: "schedule_task", args: { title: "C# jobs", prompt: "Find new remote C# jobs", trigger_type: "cron", cron: "0 8 * * 1-5" } };
-      const t = { ...state.tasks[0], id: "tk" + Date.now() % 9973, title: "C# jobs", prompt: "Find new remote C# jobs", cron: "0 8 * * 1-5", status: "pending", last_run_at: null }; state.tasks.push(t); state.runs2[t.id] = [];
-      sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: mid, model: "demo" }, { type: "tool_call", ...call }, { type: "tool_result", id: call.id, result: "scheduled", is_error: false, duration_ms: 3 },
-        { type: "usage", message_id: mid, input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 }, { type: "assistant_start", message_id: mid + "b", model: "demo" }, { type: "text_delta", delta: "Scheduled: weekdays at 08:00." },
+      const dt = state.draftTask ?? { title: "C# jobs", cron: "0 8 * * 1-5", reply: "Scheduled: weekdays at 08:00." }; const t = { ...state.tasks[0], id: "tk" + Date.now() % 9973, title: dt.title, prompt: dt.title, cron: dt.cron, status: "pending", last_run_at: null }; state.tasks.push(t); state.runs2[t.id] = [];
+      sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: mid, model: state.models[0].label }, { type: "tool_call", ...call }, { type: "tool_result", id: call.id, result: "scheduled", is_error: false, duration_ms: 3 },
+        { type: "usage", message_id: mid, input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 }, { type: "assistant_start", message_id: mid + "b", model: state.models[0].label }, { type: "text_delta", delta: dt.reply },
         { type: "usage", message_id: mid + "b", input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 }, { type: "done", stop_reason: "completed" }]);
-      state.messages[cid].push({ id: mid, role: "assistant", text: "", reasoning: "", tool_calls: [{ ...call, result: "scheduled", is_error: false }], attachments: [], created_at: now(), model: "demo", usage: { input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 } },
-        { id: mid + "b", role: "assistant", text: "Scheduled: weekdays at 08:00.", reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo", usage: { input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 } });
+      state.messages[cid].push({ id: mid, role: "assistant", text: "", reasoning: "", tool_calls: [{ ...call, result: "scheduled", is_error: false }], attachments: [], created_at: now(), model: state.models[0].label, usage: { input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 } },
+        { id: mid + "b", role: "assistant", text: dt.reply, reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: state.models[0].label, usage: { input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 } });
       return "STREAM";
     }
     if (state.askRuns[m[1]]) { // a run that stops for approval and continues after the user answers

@@ -269,6 +269,38 @@
         "title": "BriefState",
         "type": "object"
       },
+      "CallEnd": {
+        "properties": {
+          "i": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Sequence number; resume with ?from=<i+1>",
+            "title": "I"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "type": {
+            "const": "call_end",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "CallEnd",
+        "type": "object"
+      },
       "CatalogEntry": {
         "properties": {
           "args": {
@@ -778,6 +810,12 @@
         "properties": {
           "brief": {
             "$ref": "#/components/schemas/BriefState"
+          },
+          "keys_unreadable": {
+            "default": 0,
+            "description": "Providers whose stored key cannot be decrypted (SECRET_KEY changed since it was saved)",
+            "title": "Keys Unreadable",
+            "type": "integer"
           },
           "main_id": {
             "title": "Main Id",
@@ -1687,6 +1725,16 @@
             "title": "Attachments",
             "type": "array"
           },
+          "mode": {
+            "default": "chat",
+            "description": "call = the user is on a voice call: short spoken replies, and the agent may end the call (only after the user agrees)",
+            "enum": [
+              "chat",
+              "call"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "text": {
             "maxLength": 100000,
             "title": "Text",
@@ -1920,6 +1968,12 @@
             "description": "Masked key (••••1234). The real key is never returned.",
             "title": "Key Hint",
             "type": "string"
+          },
+          "key_ok": {
+            "default": true,
+            "description": "False when a key is stored but cannot be read: it was saved with a different SECRET_KEY. Enter it again.",
+            "title": "Key Ok",
+            "type": "boolean"
           },
           "kind": {
             "enum": [
@@ -2377,6 +2431,7 @@
           "mapping": {
             "approval_request": "#/components/schemas/ApprovalRequest",
             "assistant_start": "#/components/schemas/AssistantStart",
+            "call_end": "#/components/schemas/CallEnd",
             "done": "#/components/schemas/Done",
             "error": "#/components/schemas/ErrorEv",
             "memory_retrieval": "#/components/schemas/MemoryRetrieval",
@@ -2431,6 +2486,9 @@
           },
           {
             "$ref": "#/components/schemas/ErrorEv"
+          },
+          {
+            "$ref": "#/components/schemas/CallEnd"
           },
           {
             "$ref": "#/components/schemas/Done"
@@ -3281,6 +3339,175 @@
         "title": "ToolResult",
         "type": "object"
       },
+      "TtsConfigIn": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit to keep the stored key; empty string removes it",
+            "title": "Api Key"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "openai_base": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openai Base"
+          },
+          "provider": {
+            "enum": [
+              "openai",
+              "elevenlabs",
+              "deepgram"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "title": "TtsConfigIn",
+        "type": "object"
+      },
+      "TtsConfigOut": {
+        "properties": {
+          "elevenlabs_model": {
+            "default": "",
+            "title": "Elevenlabs Model",
+            "type": "string"
+          },
+          "key_hints": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Masked key per cloud provider (openai, elevenlabs, deepgram)",
+            "title": "Key Hints",
+            "type": "object"
+          },
+          "openai_base": {
+            "default": "",
+            "description": "Base URL for an OpenAI-compatible speech endpoint; empty = api.openai.com",
+            "title": "Openai Base",
+            "type": "string"
+          },
+          "openai_model": {
+            "default": "",
+            "title": "Openai Model",
+            "type": "string"
+          }
+        },
+        "title": "TtsConfigOut",
+        "type": "object"
+      },
+      "TtsIn": {
+        "properties": {
+          "lang": {
+            "default": "en",
+            "maxLength": 12,
+            "title": "Lang",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "kokoro",
+              "openai",
+              "elevenlabs",
+              "deepgram"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voice"
+          }
+        },
+        "required": [
+          "text",
+          "provider"
+        ],
+        "title": "TtsIn",
+        "type": "object"
+      },
+      "TtsStatus": {
+        "properties": {
+          "deepgram": {
+            "$ref": "#/components/schemas/SttEngineStatus"
+          },
+          "elevenlabs": {
+            "$ref": "#/components/schemas/SttEngineStatus"
+          },
+          "kokoro": {
+            "$ref": "#/components/schemas/SttEngineStatus"
+          },
+          "openai": {
+            "$ref": "#/components/schemas/SttEngineStatus"
+          }
+        },
+        "required": [
+          "kokoro",
+          "openai",
+          "elevenlabs",
+          "deepgram"
+        ],
+        "title": "TtsStatus",
+        "type": "object"
+      },
+      "TtsVoices": {
+        "properties": {
+          "voices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "voices"
+        ],
+        "title": "TtsVoices",
+        "type": "object"
+      },
       "UpcomingTask": {
         "properties": {
           "id": {
@@ -4002,6 +4229,70 @@
           }
         ],
         "summary": "Put Stt Cfg"
+      }
+    },
+    "/api/config/tts": {
+      "get": {
+        "operationId": "get_tts_cfg_api_config_tts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Voice-out (calls) settings; keys masked"
+      },
+      "put": {
+        "operationId": "put_tts_cfg_api_config_tts_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TtsConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Set or remove the key of one cloud voice provider"
       }
     },
     "/api/conversations": {
@@ -6217,6 +6508,152 @@
           }
         ],
         "summary": "Task Runs"
+      }
+    },
+    "/api/tts": {
+      "post": {
+        "operationId": "tts_speak_api_tts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TtsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Speak one sentence (audio bytes)"
+      }
+    },
+    "/api/tts/kokoro/download": {
+      "post": {
+        "operationId": "tts_kokoro_download_api_tts_kokoro_download_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Start the one-time download of the local voice model (~350 MB)"
+      }
+    },
+    "/api/tts/status": {
+      "get": {
+        "operationId": "tts_status_api_tts_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Which server-side voices can be used right now"
+      }
+    },
+    "/api/tts/voices": {
+      "get": {
+        "operationId": "tts_voices_api_tts_voices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "kokoro",
+                "openai",
+                "elevenlabs",
+                "deepgram"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TtsVoices"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Voices for one engine"
       }
     },
     "/api/usage/summary": {

@@ -8,7 +8,7 @@ from ..core import get_rules, get_setting, put_setting, spec_for
 from ..db import get_session
 from ..models import ModelConfig, Provider
 from ..providers import ProviderError, ProviderSpec, complete_text
-from ..schemas import AgentConfig, ModelOut, ModelTestResult, Ok, PresetOut, ProviderOut, RolesConfig, RoutingConfig, RulesConfig, SttConfigIn, SttConfigOut
+from ..schemas import AgentConfig, ModelOut, ModelTestResult, Ok, PresetOut, ProviderOut, RolesConfig, RoutingConfig, RulesConfig, SttConfigIn, SttConfigOut, TtsConfigIn, TtsConfigOut
 from ..security import decrypt, encrypt, mask
 
 r = APIRouter()
@@ -47,7 +47,8 @@ class ModelIn(BaseModel):
 
 
 def prov_out(p: Provider) -> dict:
-    return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "key_hint": mask(decrypt(p.api_key_enc)), "enabled": p.enabled}
+    key = decrypt(p.api_key_enc)
+    return {"id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "key_hint": mask(key), "enabled": p.enabled, "key_ok": bool(key) or not p.api_key_enc}
 
 
 def model_out(m: ModelConfig) -> dict:
@@ -226,3 +227,30 @@ async def put_stt_cfg(b: SttConfigIn, s: AsyncSession = Depends(get_session)):
     await put_setting(s, "stt", {"provider": b.provider, "language": b.language, "model": b.model,
                                  "api_key_enc": encrypt(b.api_key) if b.api_key else old.get("api_key_enc")})
     return await get_stt_cfg(s)
+
+
+@r.get("/config/tts", response_model=TtsConfigOut, summary="Voice-out (calls) settings; keys masked")
+async def get_tts_cfg(s: AsyncSession = Depends(get_session)):
+    v = await get_setting(s, "tts")
+    return TtsConfigOut(key_hints={p: mask(decrypt(k)) for p, k in (v.get("keys") or {}).items() if k}, openai_base=v.get("openai_base", ""),
+                        openai_model=v.get("openai_model", ""), elevenlabs_model=v.get("elevenlabs_model", ""))
+
+
+@r.put("/config/tts", response_model=TtsConfigOut, summary="Set or remove the key of one cloud voice provider")
+async def put_tts_cfg(b: TtsConfigIn, s: AsyncSession = Depends(get_session)):
+    v = await get_setting(s, "tts")
+    keys = dict(v.get("keys") or {})
+    if b.api_key is not None:
+        if b.api_key.strip():
+            keys[b.provider] = encrypt(b.api_key.strip())
+        else:
+            keys.pop(b.provider, None)
+    v = {**v, "keys": keys}
+    if b.provider == "openai" and b.openai_base is not None:
+        if b.openai_base and not b.openai_base.startswith(("https://", "http://")):
+            raise HTTPException(422, "base URL must start with http(s)://")
+        v["openai_base"] = b.openai_base.rstrip("/")
+    if b.model is not None:
+        v[f"{b.provider}_model"] = b.model
+    await put_setting(s, "tts", v)
+    return await get_tts_cfg(s)

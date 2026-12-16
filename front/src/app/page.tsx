@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallHost } from "@/lib/call/CallHost";
 import Icon from "@/components/Icons";
 import Markdown from "@/components/Markdown";
 import NeedsYou from "@/components/NeedsYou";
@@ -23,6 +24,7 @@ export default function Home() {
   const { data: models } = useGet("/api/models");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const host = useCallHost();
   const [err, setErr] = useState<string | null>(null);
   const [hello, setHello] = useState("");
   const ta = useRef<HTMLTextAreaElement>(null), textRef = useRef(text);
@@ -53,12 +55,14 @@ export default function Home() {
         <span className="desktop-only"><AgentDots size={60} state={state} /></span>
         <div><h1>{hello}</h1>{h?.paused && <span className="xs">Paused. Nothing runs in the background.</span>}</div>
         <div className="xtools">
+          {h?.main_id && <button className="iconbtn" aria-label="Start a call" title="Call your agent" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); host.start(h.main_id, "Main thread", { x: r.x + r.width / 2, y: r.y + r.height / 2 }); }}><Icon n="call" /></button>}
           <Link href="/settings" className="iconbtn mobile-only" aria-label="Settings"><Icon n="gear" /></Link>
           <button className="iconbtn xbell mobile-only" aria-label="Notifications" onClick={() => window.dispatchEvent(new Event("open-bell"))}><Icon n="bell" />{(h?.unread ?? 0) > 0 && <em>{h?.unread}</em>}</button>
         </div>
       </div>
       <Err msg={err} />
 
+      {(h?.keys_unreadable ?? 0) > 0 && <Group><Row icon="key" tone="amber" title="Your saved keys can't be read" sub="The app's secret changed. Enter the keys again" href="/settings/models" chev /></Group>}
       {models && models.length === 0 && <Group><Row icon="sparkle" tone="amber" title="Connect a model to begin" sub="Add DeepSeek, OpenAI, Anthropic…" href="/settings/models" chev /></Group>}
       <NeedsYou items={appr ?? []} onDone={() => { reloadAppr(); reload(); }} />
 

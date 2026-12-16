@@ -14,6 +14,7 @@ import Tip from "./ui/Tip";
 import Markdown from "./Markdown";
 import SidePanel from "./SidePanel";
 import Turn from "./Turn";
+import { useCallHost } from "@/lib/call/CallHost";
 
 const SUGGEST_MAIN = ["What should I focus on today?", "Remind me tomorrow morning to follow up on this", "Keep an eye on this and tell me if something changes", "Draft a reply for me to review"];
 type Decision = "allow" | "allow_session" | "deny";
@@ -36,6 +37,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   const [panel, setPanel] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [tick, setTick] = useState(0);
+  const host = useCallHost();
   const runRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -109,6 +111,11 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
     }).catch((e) => setError(msgOf(e)));
     return () => abortRef.current?.abort();
   }, [id, attach]);
+
+  useEffect(() => {
+    const h = (e: Event) => { if (id && (e as CustomEvent).detail === id) api.get("/api/conversations/{cid}", { path: { cid: id } }).then((c) => setMsgs(c.messages.map(toMsg))).catch(() => {}); };
+    window.addEventListener("call-ended", h); return () => window.removeEventListener("call-ended", h);
+  }, [id]);
 
   // The agent can post here on its own (scheduled work, follow-ups): pick those messages up while the page is open.
   useEffect(() => {
@@ -199,6 +206,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
               <option value="">Auto model</option>
               {models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
+            {id && <Tip label="Call your agent"><button className="iconbtn" aria-label="Start a call" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); host.start(id, main ? "Main thread" : conv?.title ?? "Chat", { x: r.x + r.width / 2, y: r.y + r.height / 2 }); }}><Icon n="call" size={18} /></button></Tip>}
             <Tip label={panel ? "Hide plan and files" : "Plan and files"}>
               <button className="iconbtn ringbtn" aria-label="Progress and files" aria-pressed={panel} onClick={() => setPanel(!panel)}>
                 <ProgressRing done={todos.filter((t) => t.status === "completed").length} total={todos.length} running={running && todos.length > 0} size={34}><Icon n="list" size={15} /></ProgressRing>
