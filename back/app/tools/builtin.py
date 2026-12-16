@@ -239,6 +239,55 @@ async def schedule_task(a, ctx):
     return f"scheduled task {t.id}; next run: {t.next_run_at}"
 
 
+def _task_line(t) -> str:
+    when = {"cron": f"cron {t.cron}", "once": f"once at {t.run_at}", "interval": f"every {t.interval_seconds}s", "condition": f"check every {t.interval_seconds}s"}.get(t.trigger_type, t.trigger_type)
+    return f"- id={t.id} | {t.title} | {when} ({t.timezone}) | {'on' if t.enabled else 'paused'} | next: {t.next_run_at} | prompt: {t.prompt[:160]!r}"
+
+
+async def list_tasks(a, ctx):
+    from sqlalchemy import select as _sel
+    async with SessionLocal() as s:
+        rows = (await s.execute(_sel(Task).order_by(Task.created_at.desc()).limit(50))).scalars().all()
+    return "\n".join(_task_line(t) for t in rows) or "no tasks yet"
+
+
+async def update_task(a, ctx):
+    from ..scheduler import compute_next
+    async with SessionLocal() as s:
+        t = await s.get(Task, a["id"])
+        if not t:
+            raise ToolError("no task with that id; call list_tasks first")
+        for k in ("title", "prompt", "trigger_type", "cron", "interval_seconds", "enabled"):
+            if k in a and a[k] is not None:
+                setattr(t, k, a[k])
+        if a.get("run_at"):
+            t.run_at = datetime.fromisoformat(a["run_at"])
+            if t.run_at.tzinfo is None:
+                t.run_at = t.run_at.replace(tzinfo=timezone.utc)
+        if t.trigger_type not in ("once", "cron", "interval", "condition", "manual"):
+            raise ToolError("trigger_type must be once|cron|interval|condition|manual")
+        if t.trigger_type in ("interval", "condition") and (t.interval_seconds or 0) < 300:
+            raise ToolError("interval_seconds must be >= 300 (bounded proactivity)")
+        t.timezone = ctx.tz or t.timezone
+        try:
+            t.next_run_at = compute_next(t) if t.enabled else None
+        except Exception as e:
+            raise ToolError(f"invalid schedule: {e}")
+        await s.commit()
+        return "updated " + _task_line(t)
+
+
+async def delete_task(a, ctx):
+    async with SessionLocal() as s:
+        t = await s.get(Task, a["id"])
+        if not t:
+            raise ToolError("no task with that id; call list_tasks first")
+        title = t.title
+        await s.delete(t)
+        await s.commit()
+    return f"deleted task {title!r}"
+
+
 async def follow_up(a, ctx):
     """Wake the agent later (the 'keeps working between chats' behaviour). Bounded: <=7 days, <=10 pending."""
     from datetime import timedelta
@@ -287,6 +336,9 @@ BUILTIN: list[Tool] = [
     Tool("search_conversations", "Keyword search over past conversations.", obj({"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]), t_search_conversations, "internal"),
     Tool("notify_user", "Send an in-app notification to the user.", obj({"title": {"type": "string"}, "body": {"type": "string"}}, ["title"]), notify_user, "internal"),
     Tool("schedule_task", "Schedule a recurring/one-time background task (cron is in the user's timezone). trigger_type: once (run_at ISO UTC) | cron (5-field) | interval (interval_seconds>=300) | condition (interval check; reply NO_ACTION when nothing to report). Requires approval.", obj({"title": {"type": "string"}, "prompt": {"type": "string"}, "trigger_type": {"type": "string"}, "cron": {"type": "string"}, "interval_seconds": {"type": "integer"}, "run_at": {"type": "string"}}, ["title", "prompt", "trigger_type"]), schedule_task, "write"),
+    Tool("list_tasks", "List the user's scheduled tasks (id, title, schedule, on/paused, next run, prompt). Call before editing or when the user asks about their tasks.", obj({}, []), list_tasks, "internal"),
+    Tool("update_task", "Change a scheduled task by id: title, prompt, trigger_type, cron (user's timezone), interval_seconds, run_at (ISO UTC), enabled (pause/resume). Only send the fields that change.", obj({"id": {"type": "string"}, "title": {"type": "string"}, "prompt": {"type": "string"}, "trigger_type": {"type": "string"}, "cron": {"type": "string"}, "interval_seconds": {"type": "integer"}, "run_at": {"type": "string"}, "enabled": {"type": "boolean"}}, ["id"]), update_task, "write"),
+    Tool("delete_task", "Delete a scheduled task by id.", obj({"id": {"type": "string"}}, ["id"]), delete_task, "write"),
     Tool("ask_user", "Ask the user ONE clarifying question with 2-4 short options when the request is ambiguous and a wrong guess is costly. Not available in unattended runs.", obj({"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}}, ["question"]), ask_user_placeholder, "internal"),
     Tool("follow_up", "Wake yourself up later to revisit something (5 minutes to 7 days). The result is posted to the user's main thread.", obj({"in_minutes": {"type": "integer"}, "note": {"type": "string"}}, ["in_minutes", "note"]), follow_up, "internal"),
     Tool("mcp_load_tools", "Activate the tools of a connected MCP integration (listed in the system prompt) so you can call them.", obj({"server": {"type": "string"}}, ["server"]), mcp_load_tools, "internal"),

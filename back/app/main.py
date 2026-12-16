@@ -7,6 +7,7 @@ from sqlalchemy import select
 from .config import get_settings
 from .db import SessionLocal, init_db
 from .models import Task
+from . import registry
 from .routes import chat, data, files, settings as settings_routes
 from .scheduler import run_task, run_worker
 from .schemas import Accepted, Ok, RUN_EVENT_ADAPTER
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Set SECRET_KEY and API_KEY (run ./setup.sh, or set them in the environment)")
     await init_db()
     st.workspace  # ensure exists
+    registry.cache.kick()  # warm the MCP registry snapshot in the background; never blocks startup
     worker = asyncio.create_task(run_worker()) if st.embedded_worker else None
     yield
     if worker:
@@ -77,5 +79,5 @@ async def hook(task_id: str, token: str, request: Request):
 
 
 @app.websocket("/ws/stt")
-async def ws_stt(ws: WebSocket, ticket: str):
-    await stt_socket(ws, ticket)
+async def ws_stt(ws: WebSocket, ticket: str, provider: str | None = None, model: str | None = None, lang: str | None = None):
+    await stt_socket(ws, ticket, provider, model, lang)

@@ -24,3 +24,23 @@
 - `bash` is approval-gated, **not sandboxed**; inside Docker it runs as an unprivileged user in the back container, with access to its workspace volume and network.
 - Embeddings are float arrays + in-process cosine (pgvector planned). Single user, no login (localhost only). No landing page (deferred).
 - Memory extraction is batched/deferred; rolling summaries are heuristic.
+
+## Connectors redesign (2026-12-16)
+- Verified: `pytest tests/test_contract.py tests/test_registry.py` (registry paging/dedupe/launch mapping/failure handling against a fake server); `tsc`, `next build`, `npm run verify` (desktop + mobile, light + dark) including a new flow: search → community result → sheet inside viewport → Esc closes → connect a suggestion → row appears → remove. Screenshots reviewed by eye.
+- NOT verified: a call to the real MCP Registry (blocked from the sandbox; the user's "HTTPStatusError" could not be reproduced, only made diagnosable and avoided by paging instead of `search=`), connecting real MCP servers from the new sheet, motion quality, backend e2e rerun against Postgres after this change.
+
+## Second redesign (2026-12-16)
+- Rebuilt: Home, Tasks (was Scheduled), Memory, Settings (Models, Autonomy, Voice, Agent, Activity and usage), Connectors (store-style discovery), notifications bell, voice (three engines + first-use picker). The Chat screen itself was NOT redesigned; only the voice parts were replaced.
+- Verified: `pytest` (contract, registry, stt with a fake socket/model), `tsc`, `next build`, `npm run verify` (mock API; 14 routes incl. redirects; desktop + 390×844; light + dark; flows for bell, task detail/new, memory sheet, first-use voice sheet, connectors). Mobile screenshots reviewed by eye (Home, Tasks, Memory, Connectors, Settings, Voice, Activity, sheets).
+- NOT verified: real Whisper model download, speed and the silence threshold (`VOICED_RMS`) with a real microphone; Web Speech on iOS/Android; the dictation text display with real speech; the real MCP Registry; the six new catalog entries; the Tasks and Memory screens against the real backend (mock only); backend e2e against Postgres after these changes; motion quality (only checked that nothing breaks); desktop screenshots were not reviewed as carefully as mobile.
+- Not built: Whisper in the browser (see D-25).
+- Setup: Whisper needs `WITH_WHISPER=1` (default) at image build and a first-use model download (tiny ~75 MB … medium ~1.5 GB, stored in the `whisper` volume).
+
+## Polish fixes after the owner's screen recording (2026-12-16)
+- Found: the "Check that it works" icon became a *static* loader (the tile never animated it, and the reduced-motion rule froze every animation); sheet bodies could not scroll (flex child without `min-height:0`), so opening "Limits and prices" clipped fields; chip rows overflowed with no hint and no wheel scrolling.
+- Fixed system-wide (Spinner, Tile, Sheet, Chips, API timeout) and guarded by new smoke checks: spinner must be moving (normal and reduced motion), elapsed seconds after 3 s, every opened dialog must fit or scroll, an opened disclosure must come into view, wheel scrolls overflowing chips. Verified: `tsc`, `next build`, `npm run verify` green. Not verified: on the owner's Fedora/GNOME setup itself.
+
+## Second review fixes (2026-12-16, afternoon)
+- Fixed: blank gaps in the chat (empty/HTML-only rounds; work now grouped per turn); composer now shrinks back after sending; runs that end without an answer say why (also after reload); model sheet fits on desktop and scrolls with a real wheel on mobile; Activity no longer an endless chain.
+- Verified: pytest (contract incl. new `usage.stop` and `events?days=`), tsc, next build, `npm run verify` with new checks (no blank turns, one work line per turn, stop reason shown, composer shrinks, model sheet fits / wheel-scrolls, activity bounded).
+- NOT verified: against the real back end and DeepSeek. The cause of the owner's blank gaps is a hypothesis (rounds whose text was empty or was tag-like and dropped by the Markdown renderer); the UI now shows whatever text exists, so a next occurrence will be visible instead of blank. Backend e2e against Postgres not re-run.

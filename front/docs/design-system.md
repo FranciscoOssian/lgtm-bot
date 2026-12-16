@@ -34,6 +34,8 @@ Radii: `--r-sm` 10 · `--r-md` 14 · `--r-lg` 20 · `--r-sheet` 28 · composer 2
 - **Segmented** (`ui/Segmented.tsx`): sliding pill (`layoutId`); tones `ink|ok|err`; `role=group|tablist`.
 - **Tip** (`ui/Tip.tsx`): Radix tooltip for icon buttons (provider in Shell).
 - **Card / Inset list / Pill / Banner / Question card / Tool group / Composer / Step list** (legacy classes: `.card`, `.inset`, `.pill`, `.banner`, `.qcard`, `.group`, `.composer`, `.steps`). Tool group and panel sections animate height; step check draws with a spring.
+- **Sheet** (`ui/Sheet.tsx`, Radix Dialog + motion): the modal surface. Desktop: centered card (scale+fade 220 ms). ≤800 px: bottom sheet (spring, drag the handle > 90 px to close). Focus trap, Esc and outside-press come from Radix. Used by Connectors (`ConnectSheet`, `ServerSheet`).
+- **Connectors patterns** (`.cx-*`): search field (fill, no border) · inset list rows (tile + name + one-line status + dot + chevron) · suggestion cards (tile, name, 2-line blurb, `+`) · tile = lucide category icon or monogram, never brand logos · status is a dot (green/red/none), words only for errors · disclosure (`details`) for anything secondary.
 - **Drawer / Sheet / Tab bar**: sheet is draggable (`motion` drag, close on drag > 90 px).
 - New shadcn-style primitives are added in `components/ui/` hand-written on Radix (the shadcn CLI/registry is not reachable from the authoring sandbox; copy-in is the same pattern).
 
@@ -45,3 +47,8 @@ Micro 120–180 ms · disclosure/panel 220–280 ms · out-expo `cubic-bezier(.1
 
 ## 8. PWA assets
 `public/icons/*` and `src/app/favicon.ico` are generated from the flower-shaped amber face (same geometry as `AgentDots`). `manifest.ts` theme/background `#ffffff`; `viewport` sets dark theme color `#1c1c1b`. Offline page follows the tokens.
+
+## 9. Second pass (2026-12-16)
+Styles for the redesigned screens live in `src/app/ds.css` (`.x*` classes, imported after `globals.css`, which still wins over Tailwind utilities for legacy classes). Tokens only.
+Primitives in `components/ui/`: `Tile` (icon / publisher logo / monogram), `List` (`Group`, `Row`, `Section`; a row is a link or a button, its `right` slot sits outside the tap area so controls never nest), `Switch` (Radix), `Tri` (allow · ask · block, sliding pill), `Choice` (picture cards), `Chips` (sliding-fill filter), `Trail` (`StepTrail`, `RunStrip`), `Wave` (mic level), `Bar` (stacked usage), `Confirm` (`useConfirm`, replaces `window.confirm`), `Sheet` (dialog on desktop, draggable bottom sheet on mobile).
+Voice: `components/voice/*` and `lib/voice/*`. Engine choice is per device (`localStorage` key `voice.v1`).

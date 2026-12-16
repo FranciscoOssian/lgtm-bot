@@ -22,7 +22,7 @@ class Todo(BaseModel):
 class ConversationOut(BaseModel):
     id: str
     title: str
-    kind: Literal["main", "chat", "task"] = Field(description="main = the single continuous thread; chat = a channel; task = a scheduled run's trace")
+    kind: Literal["main", "chat", "task", "draft"] = Field(description="main = the single continuous thread; chat = a channel; task = a scheduled run's trace; draft = a throw-away chat that only creates or edits tasks (hidden from lists, deleted when closed)")
     pinned: bool
     model_config_id: str | None
     updated_at: str
@@ -49,6 +49,8 @@ class MessageUsage(BaseModel):
     cached: int = 0
     cost: float = 0
     duration_ms: int = 0
+    stop: str | None = Field(None, description="Set on the last message of a run that ended without a final answer: max_iterations, timeout, token_budget, cancelled, error, or no_reply (finished with no text)")
+    stop_detail: str | None = Field(None, description="The provider or internal error message, when stop is error")
 
 
 class MessageOut(BaseModel):
@@ -148,17 +150,27 @@ class RoutingConfig(BaseModel):
 
 
 class SttConfigOut(BaseModel):
-    provider: str = "deepgram"
+    provider: Literal["deepgram", "whisper"] = "deepgram"
     language: str = "pt-BR"
     model: str = "nova-3"
     key_hint: str = ""
 
 
 class SttConfigIn(BaseModel):
-    provider: str = "deepgram"
+    provider: Literal["deepgram", "whisper"] = "deepgram"
     language: str = Field("pt-BR", max_length=12)
     model: str = Field("nova-3", max_length=40)
     api_key: str | None = Field(None, description="Omit to keep the stored key")
+
+
+class SttEngineStatus(BaseModel):
+    ready: bool = Field(description="True when this engine can be used right now")
+    detail: str = Field("", description="Short reason when not ready (e.g. 'no API key', 'faster-whisper is not installed')")
+
+
+class SttStatus(BaseModel):
+    deepgram: SttEngineStatus
+    whisper: SttEngineStatus
 
 
 class SttTicket(BaseModel):
@@ -295,21 +307,37 @@ class CatalogEntry(BaseModel):
 
 class McpCatalog(BaseModel):
     note: str
+    popular: list[str] = Field([], description="Entry ids to feature first, in order")
     entries: list[CatalogEntry]
 
 
-class RegistryPackage(BaseModel):
-    registry: str | None = None
-    id: str | None = None
+class RegistryLaunch(BaseModel):
+    """How this app can run a registry server (remote URL, or an npm / PyPI package through npx / uvx)."""
+    transport: Literal["stdio", "http"]
+    command: str | None = None
+    args: list[str] = []
+    url: str | None = None
+    env: list[str] = Field([], description="Names of environment variables / HTTP headers the server declares")
 
 
 class RegistryServer(BaseModel):
-    name: str | None
+    """UNTRUSTED third-party metadata from the official MCP Registry."""
+    name: str
+    title: str | None = None
     description: str
-    version: str | None
-    remotes: list[str | None]
-    packages: list[RegistryPackage]
-    repository: str | None
+    version: str | None = None
+    repository: str | None = None
+    icon: str | None = Field(None, description="https icon URL declared by the publisher (untrusted)")
+    publisher: str = Field("", description="Namespace as claimed in the name, e.g. 'microsoft.com' or 'github.com/acme'. Not verified by this app")
+    updated: str | None = Field(None, description="When the registry last updated this entry (ISO)")
+    launch: RegistryLaunch
+
+
+class RegistrySearch(BaseModel):
+    state: Literal["ready", "loading", "unavailable"] = Field(description="ready = snapshot available; loading = first download in progress; unavailable = registry unreachable and no snapshot")
+    detail: str | None = Field(None, description="Why it is unavailable (e.g. 'HTTP 503'), or that the snapshot is stale")
+    total: int = Field(description="Runnable servers in the snapshot")
+    items: list[RegistryServer]
 
 
 class McpToolInfo(BaseModel):

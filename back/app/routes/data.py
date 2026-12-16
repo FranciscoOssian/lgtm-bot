@@ -1,7 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Literal
 from pydantic import BaseModel, Field
@@ -13,7 +12,8 @@ from ..memory import reembed_all, save_memory, search_memory
 from ..models import Conversation, Event, McpServer, Memory, Notification, Task, TaskRun, Usage
 from ..scheduler import compute_next, run_task
 from ..schemas import (BriefState, CatalogEntry, EventOut, HomeOut, McpCatalog, McpServerOut, MemoryOut, NotificationOut, Ok, PendingApproval, Reembedded,
-                       RegistryServer, SttTicket, Started, TaskOut, TaskRunOut, UsageSummary)
+                       RegistrySearch, SttStatus, SttTicket, Started, TaskOut, TaskRunOut, UsageSummary)
+from .. import registry, stt
 from ..security import encrypt_json, mint_ticket
 from ..tools import mcp_client
 
@@ -181,8 +181,10 @@ async def pause_task(tid: str, s: AsyncSession = Depends(get_session)):
 
 # ------------------------------------------------------------ activity / usage / notifications
 @r.get("/events", response_model=list[EventOut], summary="Activity trace")
-async def events(scope_id: str | None = None, limit: int = 200, s: AsyncSession = Depends(get_session)):
+async def events(scope_id: str | None = None, limit: int = 200, days: int | None = Query(None, ge=1, le=365, description="Only events from the last N days"), s: AsyncSession = Depends(get_session)):
     stmt = select(Event).order_by(Event.id.desc()).limit(min(limit, 500))
+    if days:
+        stmt = stmt.where(Event.ts >= datetime.now(timezone.utc) - timedelta(days=days))
     if scope_id:
         stmt = stmt.where(Event.scope_id == scope_id)
     return [{"id": e.id, "ts": e.ts.isoformat(), "scope_type": e.scope_type, "scope_id": e.scope_id, "type": e.type, "payload": e.payload} for e in (await s.execute(stmt)).scalars()]
@@ -239,29 +241,17 @@ def mcp_out(m: McpServer) -> dict:
 @r.get("/mcp/catalog", response_model=McpCatalog)
 async def mcp_catalog(s: AsyncSession = Depends(get_session)):
     installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars() if m.catalog_id}
-    return {"note": CATALOG["note"], "entries": [{**e, "installed": installed.get(e["id"])} for e in CATALOG["entries"]]}
+    return {"note": CATALOG["note"], "popular": CATALOG.get("popular", []), "entries": [{**e, "installed": installed.get(e["id"])} for e in CATALOG["entries"]]}
 
 
-@r.get("/mcp/registry-search", response_model=list[RegistryServer])
-async def registry_search(q: str = Query(min_length=2, max_length=60)):
-    """Discoverable & UNTRUSTED: queries the official MCP registry server-side. Nothing here is auto-connected."""
-    try:
-        async with httpx.AsyncClient(timeout=15) as c:
-            res = await c.get("https://registry.modelcontextprotocol.io/v0.1/servers", params={"search": q, "limit": 20})
-        res.raise_for_status()
-        out = []
-        for item in res.json().get("servers", []):
-            sv = item.get("server", item)
-            text = f"{sv.get('name', '')} {sv.get('description', '')}".lower()
-            if q.lower() not in text:
-                continue
-            out.append({"name": sv.get("name"), "description": (sv.get("description") or "")[:300], "version": sv.get("version"),
-                        "remotes": [x.get("url") for x in sv.get("remotes", [])][:3],
-                        "packages": [{"registry": p.get("registryType") or p.get("registry_type"), "id": p.get("identifier")} for p in sv.get("packages", [])][:3],
-                        "repository": (sv.get("repository") or {}).get("url")})
-        return out[:20]
-    except Exception as e:
-        raise HTTPException(502, f"registry unavailable ({type(e).__name__})")
+@r.get("/mcp/registry-search", response_model=RegistrySearch)
+async def registry_search(q: str = Query("", max_length=60)):
+    """Search a local snapshot of the official MCP Registry (refreshed hourly in the background). UNTRUSTED: nothing here is auto-connected.
+    With q shorter than 2 characters it only reports the snapshot state (used to warm it)."""
+    registry.cache.kick()
+    c = registry.cache
+    detail = c.error and (c.error + ("; showing the last snapshot" if c.items else ""))
+    return {"state": c.state, "detail": detail or None, "total": len(c.items), "items": c.search(q)}
 
 
 @r.get("/mcp/servers", response_model=list[McpServerOut])
@@ -347,6 +337,11 @@ async def mcp_delete(mid: str, s: AsyncSession = Depends(get_session)):
 
 
 # ------------------------------------------------------------ voice ticket
+@r.get("/stt/status", response_model=SttStatus, summary="Which server-side speech engines can be used right now")
+async def stt_status(s: AsyncSession = Depends(get_session)):
+    return await stt.status(s)
+
+
 @r.post("/stt/ticket", response_model=SttTicket)
 async def stt_ticket():
     return {"ticket": mint_ticket(60)}

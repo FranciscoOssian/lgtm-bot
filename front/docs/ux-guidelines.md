@@ -3,6 +3,19 @@
 > The bar: **refined, calm, and self-explanatory.** Show the information that matters in the least visually noisy way; let shape and motion say what text would otherwise say.
 > Structure is inspired by the current generation of AI chat products (quiet sidebar, plain assistant text, pill composer); color is our own (neutral + amber). Tokens/anatomy: [design-system.md](design-system.md). Product rules: [/docs/product-spec.md](../../docs/product-spec.md).
 
+## 0. Information language (highest priority)
+When deciding how to say something, go down this list and stop at the first level that works: **movement > shape > image > text.**
+1. **Movement** carries information (a dot that slides to the new value, a run that fills in, a pill that moves to the chosen option). It is never decoration; if a motion says nothing, remove it.
+2. **Shape / geometry** says what it is and how much: connected circles for steps, a stacked bar for who used what, a strip of dots for the last runs, a tri-state pill for allow / ask / block.
+3. **Image**: icon, tile, picture, publisher logo.
+4. **Text** only for what nothing above can say (a name, a number, one short line of help). Titles are one or two words; helper lines are one short line; paragraphs live behind a disclosure.
+Tools: `motion`, SVG, lucide, small hand-made shapes (`components/ui/*`).
+
+### Waits and scrolling (hard rules, checked by `npm run verify`)
+- **A wait always moves.** One indicator: `ui/Spinner` (CSS, so it keeps turning while JS is busy). It never stops, not even with reduced motion (slower then): a still spinner reads as "frozen". After 3 s it shows elapsed seconds. Every request ends: the API client gives up after 60 s and says whether the server was slow ("No answer after 60 s") or unreachable ("Can't reach the app server") or the agent behind the app is down (502–504).
+- **State changes are continuous.** An icon that changes (idle → working → done) turns out and the new one turns in (`ui/Tile`); "done" is a check that draws itself.
+- **Hidden content is visible as shape, and reachable.** Every scroll container fades the edge where content is hidden (`useScrollEdges`); horizontal rows also scroll with the mouse wheel. A sheet never clips: its body scrolls, and opening a disclosure scrolls the new content into view.
+
 ## 1. Principles
 1. **Least visual friction.** Every element earns its pixels. Prefer fills over borders, spacing over dividers, one accent over many. If something can be understood without reading, don't write it.
 2. **Show, don't tell (shape & motion as language).** State is communicated by the agent's face and by small animated components, with text only as backup: *idle* = floats and blinks · *working* = wobbles, eyes dart · *needs you* = wide eyes, small hop, ring pulse · *paused* = eyes closed, still, desaturated. Progress is a ring that fills, a step is a dot that checks itself.
@@ -24,7 +37,7 @@
 ## 3. Interaction rules
 - **Hover is an enhancement, never the only path.** On touch (`hover:none`) secondary actions are always visible.
 - **Tap targets ≥ 44×44 px on touch** (≥ 32 px on desktop). Inputs ≥ 16 px on mobile. `enterKeyHint="send"`; **Enter sends on desktop, newline on mobile**.
-- **Navigation** — desktop: sidebar (collapsible). Mobile: bottom tab bar (Home · Main · Inbox · Scheduled · More), hidden inside chats; More opens the drawer.
+- **Navigation** — desktop: sidebar (collapsible). Both: five destinations — Home · Chat · Tasks · Memory · Connectors. Desktop: sidebar (collapsible) with channels, Settings, Pause and theme at the foot. Mobile: the same five in the bottom tab bar, hidden inside chats; the drawer (channels) opens from the avatar on Home. Notifications are a **bell** that opens a sheet, not a destination: a notification is never as important as a chat. Settings is a master-detail screen (list → detail on mobile).
 - **Overlays** — drawer and sheet share one scrim; tap scrim / Esc / drag down closes. Bottom sheets are draggable by the handle. No modal on modal.
 - **Plan & files panel**: icon button in the chat header carrying a **progress ring** (n/total steps, pulses while running). Desktop: slides in from the right (340 px), thread reflows. Mobile: draggable bottom sheet. Never opens by itself.
 - **Approvals** inline in the tool group, which expands while something waits. Primary *Approve*, secondary *Approve all like this (this chat)*, *Decline*. Buttons stretch on mobile.
@@ -60,3 +73,4 @@ Short, concrete, calm. State what happens and what the user can do. Avoid "Oops!
 
 ## 9. Change policy
 Don't change existing visuals/behavior unless it is a considerable quality jump (layout shifts between LLM rounds erode trust). Free: additive features, accessibility/bug fixes, mobile adaptations. Needs a `decisions.md` entry: navigation structure, token values, meaning of a color. Ideas go to `decisions.md` §Backlog.
+*Exception, 2026-12-16:* the owner asked for a complete redesign of every screen ("as if nothing was built"), so that pass was allowed to restructure navigation and screens. The default rule applies again from here on.

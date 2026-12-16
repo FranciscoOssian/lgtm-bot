@@ -5,16 +5,53 @@ import http from "node:http";
 const PORT = Number(process.env.MOCK_PORT ?? 4010);
 const now = () => new Date().toISOString();
 const MAIN = "main-1", CH = "ch-1";
+const DEMO_TOOLS = [{ name: "read_file", description: "Read a file", readonly: true }, { name: "write_file", description: "Write a file", readonly: false }];
+const CAT = (id, name, category, description, auth = "none", extra = {}) => ({ id, name, category, description, transport: "stdio", command: "npx", args: ["-y", "@demo/" + id], env: auth === "api_key" ? ["TOKEN"] : [], url: null, auth, verified: false, installed: null, ...extra });
+const CATALOG = [CAT("fetch", "Web Fetch", "Web", "Read any web page as clean text."), CAT("time", "Time & Timezones", "Utilities", "Current time and time zone conversion."),
+  CAT("filesystem", "Filesystem", "Files", "Read and write files in one folder.", "none", { args: ["-y", "@demo/fs", "/path/to/allowed/dir"] }), CAT("context7", "Context7 Docs", "Dev", "Up-to-date documentation for code libraries."),
+  CAT("playwright", "Playwright Browser", "Web", "Drive a real browser."), CAT("brave-search", "Brave Search", "Web", "Search the web with Brave.", "api_key"),
+  CAT("github", "GitHub", "Dev", "Repos, issues and pull requests.", "api_key", { transport: "http", command: null, args: [], url: "https://api.example/mcp" }),
+  CAT("notion", "Notion", "Notes", "Search and edit your Notion pages.", "api_key"), CAT("slack", "Slack", "Messages", "Read and post Slack messages.", "api_key"),
+  CAT("postgres", "PostgreSQL (read-only)", "Data", "Query a Postgres database."), CAT("deepwiki", "DeepWiki", "Docs", "Ask questions about any public GitHub repository.", "none", { transport: "http", command: null, args: [], url: "https://mcp.example/deepwiki" }),
+  CAT("ms-learn", "Microsoft Learn", "Docs", "Search official Microsoft documentation.", "none", { transport: "http", command: null, args: [], url: "https://mcp.example/learn" }),
+  CAT("git", "Git", "Dev", "Read and search a local git repository."), CAT("memory", "Knowledge Graph Memory", "Notes", "A small graph of facts the agent can write and recall."),
+  CAT("linear", "Linear", "Dev", "Needs OAuth, not supported yet.", "oauth")];
+const POPULAR = ["fetch", "context7", "playwright", "filesystem", "github", "notion", "brave-search", "deepwiki"];
+const REG = (name, description, launch, extra = {}) => ({ name, title: null, description, version: "1.0.0", repository: "https://github.com/example/" + name.split("/")[1], icon: null, publisher: name.startsWith("io.github.") ? "github.com/" + name.split("/")[0].slice(10) : name.split("/")[0].split(".").reverse().join("."), updated: new Date(Date.now() - 3 * 864e5).toISOString(), launch, ...extra });
+const REGISTRY = [REG("io.github.acme/git-tools", "Git operations for your repositories", { transport: "stdio", command: "npx", args: ["-y", "@acme/git-tools"], url: null, env: [] }), REG("io.github.acme/git-hosted", "Hosted git helper", { transport: "http", command: null, args: [], url: "https://git.example.com/mcp", env: ["Authorization"] })];
 const state = {
   convs: [{ id: CH, kind: "channel", title: "Job search", pinned: false, model_config_id: null, updated_at: now(), todos: [] }],
-  messages: { [MAIN]: [], [CH]: [{ id: "m1", role: "user", text: "Find three remote roles", reasoning: "", tool_calls: [], attachments: [], created_at: now() }, { id: "m2", role: "assistant", text: "Here are **three** options:\n\n1. A\n2. B\n3. C\n\n```ts\nconst x = 1;\n```", reasoning: "", tool_calls: [{ id: "t1", name: "web_fetch", args: { url: "https://example.com" }, result: "ok", is_error: false, duration_ms: 120 }], attachments: [], created_at: now(), model: "demo", usage: { input: 120, output: 80, cached: 0, cost: 0.0004, duration_ms: 900 } }] },
-  runs: {}, rules: { files_read: "allow", files_write: "ask", commands: "block", web: "allow", connectors_read: "allow", connectors_write: "ask", schedule: "ask" },
+  messages: { [MAIN]: [], [CH]: [
+    { id: "m1", role: "user", text: "Find three remote roles", reasoning: "", tool_calls: [], attachments: [], created_at: now() },
+    { id: "m2a", role: "assistant", text: "", reasoning: "I should search first.", tool_calls: [{ id: "t0", name: "list_dir", args: { path: "." }, result: "vagas/", is_error: false, duration_ms: 12 }], attachments: [], created_at: now(), model: "demo", usage: { input: 900, output: 40, cached: 0, cost: 0, duration_ms: 500 } },
+    { id: "m2b", role: "assistant", text: "Let me open the listing.", reasoning: "", tool_calls: [{ id: "t1", name: "web_fetch", args: { url: "https://example.com" }, result: "ok", is_error: false, duration_ms: 120 }], attachments: [], created_at: now(), model: "demo", usage: { input: 1000, output: 30, cached: 800, cost: 0, duration_ms: 600 } },
+    { id: "m2", role: "assistant", text: "Here are **three** options:\n\n1. A\n2. B\n3. C\n\n```ts\nconst x = 1;\n```", reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo", usage: { input: 1200, output: 80, cached: 900, cost: 0.0004, duration_ms: 900 } },
+    { id: "m3", role: "user", text: "Now check five more sites", reasoning: "", tool_calls: [], attachments: [], created_at: now() },
+    { id: "m4", role: "assistant", text: "", reasoning: "", tool_calls: [{ id: "t2", name: "web_fetch", args: { url: "https://example.org" }, result: "timeout", is_error: true, duration_ms: 3000 }], attachments: [], created_at: now(), model: "demo", usage: { input: 1300, output: 20, cached: 0, cost: 0, duration_ms: 400, stop: "max_iterations" } },
+  ] },
+  runs: {}, askRuns: {}, waiters: {}, drafts: {}, rules: { files_read: "allow", files_write: "ask", commands: "block", web: "allow", connectors_read: "allow", connectors_write: "ask", schedule: "ask" },
   agent: { name: "Agent", paused: false }, brief: false,
+  mcp: [
+    { id: "m0", slug: "time", name: "Time & Timezones", description: "", transport: "stdio", command: "npx", args: ["-y", "@demo/time"], url: null, env_keys: [], enabled: true, status: "connected", last_error: null, tools: DEMO_TOOLS, tool_policy: {}, catalog_id: "time" },
+    { id: "m1", slug: "broken", name: "Broken demo", description: "", transport: "stdio", command: "nope", args: [], url: null, env_keys: [], enabled: false, status: "error", last_error: "spawn nope ENOENT", tools: [], tool_policy: {}, catalog_id: null },
+  ],
 };
 const json = (res, body, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b ? JSON.parse(b) : {})); });
 
-const models = [{ id: "mod1", provider_id: "p1", model_id: "demo-chat", label: "Demo chat", tier: "default", context_window: 128000, max_output: 8192, price_in: 0.3, price_out: 1.2, price_cached: 0.03, supports_tools: true, enabled: true, params: {} }];
+const models0 = [{ id: "mod1", provider_id: "p1", model_id: "demo-chat", label: "Demo chat", tier: "default", context_window: 128000, max_output: 8192, price_in: 0.3, price_out: 1.2, price_cached: 0.03, supports_tools: true, enabled: true, params: {} }];
+state.models = models0; state.providers = [{ id: "p1", name: "Demo", kind: "openai", base_url: "http://demo", key_hint: "…1234", enabled: true }];
+state.tasks = [
+  { id: "tk1", title: "Weekly review", prompt: "Review the week and plan the next", trigger_type: "cron", cron: "0 9 * * 1", interval_seconds: null, run_at: null, next_run_at: new Date(Date.now() + 3600e3).toISOString(), timezone: "UTC", deliver: "main", enabled: true, status: "completed", max_iterations: 15, token_budget: 150000, model_config_id: null, failures: 0, last_run_at: now(), created_at: now(), webhook_path: null },
+  { id: "tk2", title: "Morning brief", prompt: "Plan my day", trigger_type: "cron", cron: "30 8 * * 1-5", interval_seconds: null, run_at: null, next_run_at: new Date(Date.now() + 20 * 3600e3).toISOString(), timezone: "UTC", deliver: "main", enabled: true, status: "failed", max_iterations: 15, token_budget: 150000, model_config_id: null, failures: 1, last_run_at: now(), created_at: now(), webhook_path: null },
+];
+const RUNS = (ok) => ok.map((s, i) => ({ id: "r" + i + Math.random(), status: s, output: s === "failed" ? "" : "Done: three items need you.", error: s === "failed" ? "Provider timed out" : null, conversation_id: CH, usage: {}, started_at: new Date(Date.now() - (ok.length - i) * 864e5).toISOString(), finished_at: now() }));
+state.runs2 = { tk1: RUNS(["completed", "completed", "failed", "completed", "completed"]), tk2: RUNS(["completed", "failed", "failed"]) };
+state.memories = [
+  { id: "mem1", kind: "profile", text: "Prefers short answers, in Portuguese.", source: "user", created_at: now(), embedded: false, invalidated: false, project: null, score: null },
+  { id: "mem2", kind: "project", text: "Building a personal agent: Python back end, Next.js front end.", source: "chat", created_at: now(), embedded: false, invalidated: false, project: null, score: null },
+  { id: "mem3", kind: "semantic", text: "Gym every day from 19:00 to 20:30.", source: "chat", created_at: now(), embedded: false, invalidated: false, project: null, score: null },
+];
 const home = () => ({ paused: state.agent.paused, main_id: MAIN, pending_approvals: 1, unread: 1, running: [], brief: { enabled: state.brief, latest: state.brief ? { at: now(), text: "**Today:** 2 decisions waiting." } : null },
   upcoming: [{ id: "tk1", title: "Weekly review", next_run_at: new Date(Date.now() + 3600e3).toISOString() }], updates: [{ id: "n1", title: "Finished research", body: "Three options saved.", ts: now(), read: false, link: "/c/" + CH }] });
 
@@ -27,36 +64,98 @@ const sse = (res, events) => {
 const routes = [
   ["GET", /^\/api\/home$/, () => home()],
   ["GET", /^\/api\/approvals$/, () => [{ id: "t9", run_id: "r9", conversation_id: CH, name: "bash", args: "ls -la", title: "Job search", ts: Date.now() / 1000, unattended: true, where: "/c/" + CH }]],
-  ["GET", /^\/api\/models$/, () => models],
-  ["GET", /^\/api\/providers$/, () => [{ id: "p1", name: "Demo", kind: "openai", base_url: "http://demo", key_hint: "…1234", enabled: true }]],
-  ["GET", /^\/api\/presets$/, () => [{ name: "DeepSeek", kind: "openai", base_url: "https://api.deepseek.com", hint: "" }]],
   ["GET", /^\/api\/conversations$/, () => state.convs],
+  ["GET", /^\/__mock\/state$/, () => ({ drafts: Object.keys(state.drafts).length, deletedDrafts: state.deletedDrafts ?? 0, convs: state.convs.length })],
   ["GET", /^\/api\/main$/, () => ({ id: MAIN, kind: "main", title: "Main", pinned: false, model_config_id: null, updated_at: now(), todos: [] })],
-  ["GET", /^\/api\/conversations\/([^/]+)$/, (m) => ({ ...(state.convs.find((c) => c.id === m[1]) ?? { id: m[1], kind: m[1] === MAIN ? "main" : "channel", title: "Main", pinned: false, model_config_id: null, updated_at: now(), todos: [] }), messages: state.messages[m[1]] ?? [], active_run_id: null })],
-  ["POST", /^\/api\/conversations$/, async (m, req) => { const b = await readBody(req); const c = { id: "ch-" + (state.convs.length + 1), kind: "channel", title: b.title ?? "New channel", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.convs.push(c); state.messages[c.id] = []; return c; }],
-  ["DELETE", /^\/api\/conversations\/([^/]+)$/, (m) => { state.convs = state.convs.filter((c) => c.id !== m[1]); return { ok: true }; }],
-  ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, async (m, req) => { const b = await readBody(req); (state.messages[m[1]] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() }); const rid = "run-" + Date.now(); state.runs[rid] = m[1]; return { run_id: rid, conversation_id: m[1] }; }],
+  ["GET", /^\/api\/conversations\/([^/]+)$/, (m) => ({ ...(state.convs.find((c) => c.id === m[1]) ?? state.drafts[m[1]] ?? { id: m[1], kind: m[1] === MAIN ? "main" : "channel", title: "Main", pinned: false, model_config_id: null, updated_at: now(), todos: [] }), messages: state.messages[m[1]] ?? [], active_run_id: null })],
+  ["POST", /^\/api\/conversations$/, async (m, req) => { const b = await readBody(req); if (b.purpose === "task") { const d = { id: "draft-" + Date.now(), kind: "draft", title: "Task draft", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.drafts[d.id] = d; state.messages[d.id] = []; return d; }
+    const c = { id: "ch-" + (state.convs.length + 1), kind: "channel", title: b.title ?? "New channel", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.convs.push(c); state.messages[c.id] = []; return c; }],
+  ["DELETE", /^\/api\/conversations\/([^/]+)$/, (m) => { delete state.drafts[m[1]]; state.deletedDrafts = (state.deletedDrafts ?? 0) + (m[1].startsWith("draft-") ? 1 : 0); state.convs = state.convs.filter((c) => c.id !== m[1]); return { ok: true }; }],
+  ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, async (m, req) => { const b = await readBody(req); (state.messages[m[1]] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() }); const rid = "run-" + Date.now(); state.runs[rid] = m[1]; if (/approve/i.test(b.text)) state.askRuns[rid] = true; return { run_id: rid, conversation_id: m[1] }; }],
   ["GET", /^\/api\/config\/rules$/, () => state.rules],
   ["PUT", /^\/api\/config\/rules$/, async (m, req) => (state.rules = await readBody(req))],
   ["GET", /^\/api\/config\/agent$/, () => state.agent],
   ["PUT", /^\/api\/config\/agent$/, async (m, req) => (state.agent = { ...state.agent, ...(await readBody(req)) })],
-  ["GET", /^\/api\/config\/roles$/, () => ({ chat: null, reasoning: null, extraction: null, summarization: null, embedding: null })],
-  ["GET", /^\/api\/config\/routing$/, () => ({ auto: false })],
-  ["GET", /^\/api\/config\/stt$/, () => ({ provider: "deepgram", language: "pt-BR", model: "nova-3", key_hint: "" })],
   ["GET", /^\/api\/notifications$/, () => [{ id: "n1", title: "Finished research", body: "Three options saved.", ts: now(), read: false, link: "/c/" + CH }]],
   ["POST", /^\/api\/notifications\/read$/, () => ({ ok: true })],
-  ["GET", /^\/api\/tasks$/, () => [{ id: "tk1", title: "Weekly review", prompt: "Review the week and plan the next", trigger_type: "cron", cron: "0 9 * * 1", timezone: "UTC", deliver: "main", enabled: true, status: "idle", failures: 0, next_run_at: new Date(Date.now() + 3600e3).toISOString(), last_run_at: null, run_at: null, interval_seconds: null, max_iterations: 15, token_budget: 150000, model_config_id: null, created_at: now(), webhook_path: null }]],
-  ["GET", /^\/api\/mcp\/servers$/, () => []],
-  ["GET", /^\/api\/mcp\/catalog$/, () => ({ note: "Demo catalog", entries: [{ id: "fs", name: "Filesystem", category: "files", description: "Read and write local files", transport: "stdio", command: "npx", args: ["-y", "x", "/path/dir"], env: [], url: null, auth: "none", verified: false, installed: null }] })],
-  ["GET", /^\/api\/memories$/, () => [{ id: "mem1", kind: "profile", text: "Prefers short answers.", source: "chat", created_at: now(), embedded: false, invalidated: false, project: null, score: null }]],
-  ["GET", /^\/api\/events$/, () => [{ id: 1, type: "model_call", scope_type: "run", scope_id: "r1", ts: now(), payload: { model: "demo", ms: 900 } }]],
-  ["GET", /^\/api\/usage\/summary$/, () => ({ by_day: [{ day: "2026-01-01", tokens: 1200, cost: 0.01 }, { day: "2026-01-02", tokens: 3000, cost: 0.03 }], by_model: [{ provider: "Demo", model: "demo-chat", purpose: "chat", calls: 4, input: 800, output: 400, cached: 0, avg_ms: 900, cost: 0.04 }], recent: [{ ts: now(), model: "demo-chat", purpose: "chat", input: 200, output: 100, duration_ms: 800, cost: 0.01 }] })],
+  ["GET", /^\/api\/mcp\/servers$/, () => state.mcp],
+  ["POST", /^\/api\/mcp\/servers$/, async (m, req) => { const b = await readBody(req); const o = { id: "m" + (state.mcp.length + 1) + Date.now() % 1000, slug: b.slug, name: b.name, description: b.description ?? "", transport: b.transport, command: b.command ?? null, args: b.args ?? [], url: b.url ?? null, env_keys: Object.keys(b.env ?? {}), enabled: false, status: "disconnected", last_error: null, tools: [], tool_policy: {}, catalog_id: b.catalog_id ?? null }; state.mcp.push(o); return o; }],
+  ["POST", /^\/api\/mcp\/servers\/([^/]+)\/connect$/, (m) => { const o = state.mcp.find((x) => x.id === m[1]); o.status = "connected"; o.enabled = true; o.tools = DEMO_TOOLS; return o; }],
+  ["POST", /^\/api\/mcp\/servers\/([^/]+)\/disconnect$/, (m) => { const o = state.mcp.find((x) => x.id === m[1]); o.status = "disconnected"; o.enabled = false; return o; }],
+  ["PATCH", /^\/api\/mcp\/servers\/([^/]+)$/, async (m, req) => { const o = state.mcp.find((x) => x.id === m[1]); Object.assign(o, await readBody(req)); return o; }],
+  ["DELETE", /^\/api\/mcp\/servers\/([^/]+)$/, (m) => { state.mcp = state.mcp.filter((x) => x.id !== m[1]); return { ok: true }; }],
+  ["GET", /^\/api\/mcp\/catalog$/, () => ({ note: "Demo catalog", popular: POPULAR, entries: CATALOG.map((e) => ({ ...e, installed: state.mcp.find((x) => x.catalog_id === e.id)?.status ?? null })) })],
+  ["GET", /^\/api\/mcp\/registry-search$/, (m, req) => { const q = (new URL(req.url, "http://x").searchParams.get("q") ?? "").toLowerCase(); return { state: "ready", detail: null, total: REGISTRY.length, items: q.length < 2 ? [] : REGISTRY.filter((r) => (r.name + r.description).toLowerCase().includes(q)) }; }],
+  ["GET", /^\/api\/tasks$/, () => state.tasks],
+  ["POST", /^\/api\/tasks$/, async (m, req) => { const b = await readBody(req); const t = { ...state.tasks[0], ...b, id: "tk" + (state.tasks.length + 1) + Date.now() % 997, status: "pending", failures: 0, last_run_at: null, next_run_at: new Date(Date.now() + 7200e3).toISOString(), webhook_path: null }; state.tasks.push(t); state.runs2[t.id] = []; return t; }],
+  ["PUT", /^\/api\/tasks\/([^/]+)$/, async (m, req) => { const t = state.tasks.find((x) => x.id === m[1]); Object.assign(t, await readBody(req)); return t; }],
+  ["DELETE", /^\/api\/tasks\/([^/]+)$/, (m) => { state.tasks = state.tasks.filter((x) => x.id !== m[1]); return { ok: true }; }],
+  ["POST", /^\/api\/tasks\/([^/]+)\/run$/, () => ({ started: true })],
+  ["GET", /^\/api\/tasks\/([^/]+)\/runs$/, (m) => state.runs2[m[1]] ?? []],
+  ["GET", /^\/api\/memories$/, (m, req) => { const u = new URL(req.url, "http://x"), q = (u.searchParams.get("q") ?? "").toLowerCase(); return state.memories.filter((x) => !q || x.text.toLowerCase().includes(q)); }],
+  ["POST", /^\/api\/memories$/, async (m, req) => { const b = await readBody(req); const o = { id: "mem" + Date.now(), kind: b.kind ?? "semantic", text: b.text, source: "user", created_at: now(), embedded: false, invalidated: false, project: null, score: null }; state.memories.unshift(o); return o; }],
+  ["PUT", /^\/api\/memories\/([^/]+)$/, async (m, req) => { const o = state.memories.find((x) => x.id === m[1]); Object.assign(o, await readBody(req)); return o; }],
+  ["DELETE", /^\/api\/memories\/([^/]+)$/, (m) => { state.memories = state.memories.filter((x) => x.id !== m[1]); return { ok: true }; }],
+  ["GET", /^\/api\/events$/, () => [
+    { id: 4, type: "provider_error", scope_type: "run", scope_id: "r1", ts: now(), payload: { error: "timeout" } }, { id: 3, type: "approval", scope_type: "run", scope_id: "r1", ts: now(), payload: { tool: "bash" } },
+    { id: 2, type: "run_end", scope_type: "conversation", scope_id: "ch-1", ts: now(), payload: { stop: "completed", input: 1200, output: 80 } }, { id: 5, type: "run_end", scope_type: "conversation", scope_id: "ch-1", ts: now(), payload: { stop: "max_iterations", input: 1300, output: 20 } }, { id: 6, type: "tool_call", scope_type: "conversation", scope_id: "ch-1", ts: now(), payload: { tool: "web_fetch" } }, { id: 1, type: "model_call", scope_type: "run", scope_id: "r1", ts: now(), payload: { model: "demo", ms: 900 } }]],
+  ["GET", /^\/api\/usage\/summary$/, () => ({ by_day: [1, 2, 3, 4, 5, 6, 7].map((d) => ({ day: "2026-01-0" + d, tokens: 1200 * d, cost: 0.01 * d })), by_model: [{ provider: "Demo", model: "demo-chat", purpose: "chat", calls: 9, input: 8000, output: 3000, cached: 100, avg_ms: 800, cost: 0.12 }, { provider: "Demo", model: "demo-small", purpose: "memory", calls: 4, input: 2000, output: 500, cached: 0, avg_ms: 300, cost: 0 }], recent: [] })],
+  ["GET", /^\/api\/providers$/, () => state.providers],
+  ["POST", /^\/api\/providers$/, async (m, req) => { const b = await readBody(req); const p = { id: "p" + (state.providers.length + 1), name: b.name, kind: b.kind, base_url: b.base_url, key_hint: "…" + String(b.api_key).slice(-4), enabled: true }; state.providers.push(p); return p; }],
+  ["DELETE", /^\/api\/providers\/([^/]+)$/, (m) => { state.providers = state.providers.filter((x) => x.id !== m[1]); state.models = state.models.filter((x) => x.provider_id !== m[1]); return { ok: true }; }],
+  ["GET", /^\/api\/providers\/([^/]+)\/remote-models$/, () => ["demo-chat-pro", "demo-reasoner", "demo-mini"]],
+  ["GET", /^\/api\/presets$/, () => [{ name: "DeepSeek", kind: "openai", base_url: "https://api.deepseek.com", hint: "" }, { name: "OpenAI", kind: "openai", base_url: "https://api.openai.com/v1", hint: "" }, { name: "Anthropic", kind: "anthropic", base_url: "https://api.anthropic.com", hint: "" }]],
+  ["GET", /^\/api\/models$/, () => state.models],
+  ["POST", /^\/api\/models$/, async (m, req) => { const b = await readBody(req); const o = { ...b, id: "mod" + (state.models.length + 1) + Date.now() % 997, params: {}, enabled: true }; state.models.push(o); return o; }],
+  ["PUT", /^\/api\/models\/([^/]+)$/, async (m, req) => { const o = state.models.find((x) => x.id === m[1]); Object.assign(o, await readBody(req)); return o; }],
+  ["DELETE", /^\/api\/models\/([^/]+)$/, (m) => { state.models = state.models.filter((x) => x.id !== m[1]); return { ok: true }; }],
+  ["POST", /^\/api\/models\/([^/]+)\/test$/, async () => { await new Promise((r) => setTimeout(r, 4200)); return { ok: true, reply: "ok", error: null }; }],
+  ["GET", /^\/api\/config\/roles$/, () => state.roles ?? { chat: null, reasoning: null, extraction: null, summarization: null, embedding: null }],
+  ["PUT", /^\/api\/config\/roles$/, async (m, req) => (state.roles = await readBody(req))],
+  ["GET", /^\/api\/config\/routing$/, () => ({ auto: !!state.routing })],
+  ["PUT", /^\/api\/config\/routing$/, async (m, req) => { const b = await readBody(req); state.routing = b.auto; return b; }],
+  ["GET", /^\/api\/config\/stt$/, () => ({ provider: "deepgram", language: "pt-BR", model: "nova-3", key_hint: "" })],
+  ["PUT", /^\/api\/config\/stt$/, async (m, req) => { const b = await readBody(req); return { provider: b.provider, language: b.language, model: b.model, key_hint: "…" }; }],
+  ["GET", /^\/api\/stt\/status$/, () => ({ deepgram: { ready: false, detail: "no API key" }, whisper: { ready: true, detail: "" } })],
+  ["POST", /^\/api\/brief$/, async (m, req) => { const b = await readBody(req); state.brief = !!b.enabled; return state.tasks[0]; }],
   ["GET", /^\/api\/files$/, () => [{ path: "notes.md", dir: false, size: 120 }]],
+  ["POST", /^\/api\/runs\/([^/]+)\/approvals\/([^/]+)$/, async (m, req) => { const b = await readBody(req); state.waiters[m[1]]?.(b.decision); return { ok: true }; }],
   ["GET", /^\/api\/runs\/([^/]+)\/stream$/, (m, req, res) => {
+    if (String(state.runs[m[1]]).startsWith("draft-")) { // the task chat: schedules a task and confirms in one line
+      const cid = state.runs[m[1]], mid = "d" + Date.now(), call = { id: "sc" + mid, name: "schedule_task", args: { title: "C# jobs", prompt: "Find new remote C# jobs", trigger_type: "cron", cron: "0 8 * * 1-5" } };
+      const t = { ...state.tasks[0], id: "tk" + Date.now() % 9973, title: "C# jobs", prompt: "Find new remote C# jobs", cron: "0 8 * * 1-5", status: "pending", last_run_at: null }; state.tasks.push(t); state.runs2[t.id] = [];
+      sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: mid, model: "demo" }, { type: "tool_call", ...call }, { type: "tool_result", id: call.id, result: "scheduled", is_error: false, duration_ms: 3 },
+        { type: "usage", message_id: mid, input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 }, { type: "assistant_start", message_id: mid + "b", model: "demo" }, { type: "text_delta", delta: "Scheduled: weekdays at 08:00." },
+        { type: "usage", message_id: mid + "b", input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 }, { type: "done", stop_reason: "completed" }]);
+      state.messages[cid].push({ id: mid, role: "assistant", text: "", reasoning: "", tool_calls: [{ ...call, result: "scheduled", is_error: false }], attachments: [], created_at: now(), model: "demo", usage: { input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 } },
+        { id: mid + "b", role: "assistant", text: "Scheduled: weekdays at 08:00.", reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo", usage: { input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 } });
+      return "STREAM";
+    }
+    if (state.askRuns[m[1]]) { // a run that stops for approval and continues after the user answers
+      delete state.askRuns[m[1]];
+      const cid = state.runs[m[1]] ?? MAIN, mid = "q" + Date.now(), call = { id: "ap" + mid, name: "list_dir", args: { path: ".", recursive: true } };
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      const w = (e) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+      w({ type: "run_start", run_id: m[1] }); w({ type: "assistant_start", message_id: mid, model: "demo" }); w({ type: "reasoning_delta", delta: "Check the files." });
+      w({ type: "tool_call", ...call }); w({ type: "approval_request", id: call.id, name: call.name, args: call.args });
+      state.waiters[m[1]] = (d) => { delete state.waiters[m[1]];
+        w({ type: "tool_result", id: call.id, result: d === "deny" ? "denied" : "notes.md", is_error: d === "deny", duration_ms: 4 });
+        w({ type: "usage", message_id: mid, input: 10, output: 5, cached: 0, cost: 0, duration_ms: 100 });
+        const m2 = mid + "b"; w({ type: "assistant_start", message_id: m2, model: "demo" }); w({ type: "text_delta", delta: "Approved and done." });
+        w({ type: "usage", message_id: m2, input: 10, output: 5, cached: 0, cost: 0, duration_ms: 100 }); w({ type: "done", stop_reason: "completed" }); res.end();
+        (state.messages[cid] ??= []).push({ id: mid, role: "assistant", text: "", reasoning: "Check the files.", tool_calls: [{ ...call, result: "notes.md", is_error: false }], attachments: [], created_at: now(), model: "demo", usage: { input: 10, output: 5, cached: 0, cost: 0, duration_ms: 100 } },
+          { id: m2, role: "assistant", text: "Approved and done.", reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo", usage: { input: 10, output: 5, cached: 0, cost: 0, duration_ms: 100 } }); };
+      return "STREAM";
+    }
     const cid = state.runs[m[1]] ?? MAIN, mid = "a" + Date.now();
-    sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: mid, model: "demo" }, { type: "text_delta", delta: "Sure — " }, { type: "text_delta", delta: "on it." },
-      { type: "usage", message_id: mid, input: 10, output: 5, cached: 0, cost: 0.0001, duration_ms: 400 }, { type: "done", status: "completed" }]);
-    (state.messages[cid] ??= []).push({ id: mid, role: "assistant", text: "Sure — on it.", reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo" });
+    const m1 = "a" + Date.now(), m2 = m1 + "b";
+    sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: m1, model: "demo" }, { type: "reasoning_delta", delta: "Look at the files first." },
+      { type: "tool_call", id: "tc" + m1, name: "list_dir", args: { path: "." } }, { type: "usage", message_id: m1, input: 10, output: 5, cached: 0, cost: 0, duration_ms: 200 },
+      { type: "tool_result", id: "tc" + m1, result: "notes.md", is_error: false, duration_ms: 5 },
+      { type: "assistant_start", message_id: m2, model: "demo" }, { type: "text_delta", delta: "Sure — " }, { type: "text_delta", delta: "on it." },
+      { type: "usage", message_id: m2, input: 10, output: 5, cached: 0, cost: 0.0001, duration_ms: 400 }, { type: "done", stop_reason: "completed" }]);
+    (state.messages[cid] ??= []).push({ id: m1, role: "assistant", text: "", reasoning: "Look at the files first.", tool_calls: [{ id: "tc" + m1, name: "list_dir", args: { path: "." }, result: "notes.md", is_error: false }], attachments: [], created_at: now(), model: "demo", usage: { input: 10, output: 5, cached: 0, cost: 0, duration_ms: 200 } },
+      { id: m2, role: "assistant", text: "Sure — on it.", reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo", usage: { input: 10, output: 5, cached: 0, cost: 0.0001, duration_ms: 400 } });
     return "STREAM";
   }],
 ];

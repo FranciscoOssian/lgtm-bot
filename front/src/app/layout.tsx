@@ -1,4 +1,5 @@
 import "./globals.css";
+import "./ds.css";
 import { GeistSans } from "geist/font/sans";
 import type { Metadata, Viewport } from "next";
 import PwaRegister from "@/components/PwaRegister";

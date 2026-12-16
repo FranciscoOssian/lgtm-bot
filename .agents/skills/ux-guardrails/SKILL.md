@@ -7,7 +7,11 @@ description: Guardrails for any UI or interaction change in the front-end (refin
 
 Read `front/docs/ux-guidelines.md` (principles, interaction rules, mobile/PWA rules, anti-patterns, change policy) and `front/docs/design-system.md` (tokens, anatomy) first.
 
+## Information language (read first)
+Movement > shape > image > text (see `front/docs/ux-guidelines.md` §0). Reach for text last; titles are 1–2 words, help is one short line.
+
 ## Before changing
+0. Note: the 2026-12-16 redesign pass lifted the "only if considerable" rule once; it applies again now.
 1. Is this **considerably** better for the user? If not, don't change existing visuals/behavior (layout shifts between LLM rounds cost trust). Additive is fine.
 2. Does it move or hide something? Compensate discoverability (a feature that gets harder to find counts as removed).
 3. Name the pattern it belongs to (inset list, card, segmented control, tool group, bottom sheet, tab bar…) and reuse it.

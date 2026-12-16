@@ -40,6 +40,9 @@ Home (brief, “needs you”, working now, coming up) · Main thread (one contin
 ## Working on it (contract-first)
 The API is typed (OpenAPI snapshot in `docs/api/openapi.v1.json`); the front-end is generated/checked against it. Change an API: `cd back && python scripts/export_openapi.py`, then `cd front && npm run gen:api && npm run typecheck`. UI changes: `npm run verify` (mock API + browser smoke at desktop and phone size). Details in `AGENTS.md`. This was built fast, as a one-shot test: expect rough edges (see `STATUS.md`).
 
+## Voice (dictation)
+Pick the engine on first use of the mic, or in Settings → Voice (per device): the browser's own speech recognition, **Whisper on this machine** (faster-whisper in the back container; the model downloads on first use into the `whisper` volume; build without it using `--build-arg WITH_WHISPER=0`), or Deepgram (needs your API key).
+
 ## Phone / install (PWA)
 The UI is responsive and installable. Browsers only offer "Install" on **HTTPS** (or `localhost`); dictation needs it too. On a phone, put a TLS tunnel/reverse proxy in front (Tailscale Serve, Caddy…) — `http://<lan-ip>:3000` will load but not install. Never expose the stack to the open internet without adding login: there is none yet.
 

@@ -18,10 +18,15 @@ function Code({ children, className }: { children?: React.ReactNode; className?:
   );
 }
 
+/** react-markdown drops raw HTML. A model that emits tag-like text (or leaked tool-call markup) would then render as
+ *  NOTHING, leaving a blank gap. Turn every raw-HTML node back into plain text so whatever the model said is visible. */
+type Node = { type: string; value?: string; children?: Node[] };
+const htmlAsText = () => (tree: Node) => { const walk = (n: Node) => { if (n.type === "html") n.type = "text"; n.children?.forEach(walk); }; walk(tree); };
+
 export default function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={{
+      <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsText]} components={{
         code: Code as never, pre: ({ children }) => <>{children}</>,
         a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
       }}>{text}</ReactMarkdown>

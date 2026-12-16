@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -27,6 +28,7 @@ def msg_out(m: Message) -> dict:
 
 class ConvIn(BaseModel):
     title: str | None = Field(None, max_length=200)
+    purpose: Literal["task"] | None = Field(None, description="'task' creates a throw-away draft chat that can only create/edit tasks")
     model_config_id: str | None = None
     pinned: bool | None = None
 
@@ -50,7 +52,13 @@ async def list_conversations(s: AsyncSession = Depends(get_session)):
 
 @r.post("/conversations", response_model=ConversationOut, summary="Create a channel")
 async def create_conversation(body: ConvIn, s: AsyncSession = Depends(get_session)):
-    c = Conversation(title=body.title or "New chat", model_config_id=body.model_config_id)
+    if body.purpose == "task":
+        # drafts are throw-away; the client deletes on close, and stale ones (closed tab, crash) are swept here
+        old = datetime.now(timezone.utc) - timedelta(hours=6)
+        for d in (await s.execute(select(Conversation).where(Conversation.kind == "draft", Conversation.updated_at < old))).scalars().all():
+            if not MANAGER.active(d.id):
+                await s.delete(d)
+    c = Conversation(title=body.title or ("Task draft" if body.purpose == "task" else "New chat"), model_config_id=body.model_config_id, kind="draft" if body.purpose == "task" else "chat")
     s.add(c)
     await s.commit()
     return conv_out(c)

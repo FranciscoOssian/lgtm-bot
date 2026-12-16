@@ -1,20 +1,328 @@
 {
   "note": "Hand-curated starting point, NOT verified in this build (verified=false). Check each command/URL against the vendor docs or the official MCP Registry before relying on it. 'env' lists variables (stdio) or HTTP headers (http) the server needs; values are stored encrypted. OAuth-only servers are listed but cannot be connected in this build.",
   "entries": [
-    {"id": "fetch", "name": "Web Fetch", "category": "Web", "description": "Fetch web pages and convert to markdown.", "transport": "stdio", "command": "uvx", "args": ["mcp-server-fetch"], "env": [], "auth": "none", "verified": false},
-    {"id": "time", "name": "Time & Timezones", "category": "Utilities", "description": "Current time and timezone conversion.", "transport": "stdio", "command": "uvx", "args": ["mcp-server-time"], "env": [], "auth": "none", "verified": false},
-    {"id": "filesystem", "name": "Filesystem", "category": "Files", "description": "Read/write files in ONE directory you choose. Edit the last argument to the absolute path you want to expose.", "transport": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path/to/allowed/dir"], "env": [], "auth": "none", "verified": false},
-    {"id": "context7", "name": "Context7 Docs", "category": "Dev", "description": "Up-to-date library documentation lookup.", "transport": "stdio", "command": "npx", "args": ["-y", "@upstash/context7-mcp"], "env": [], "auth": "none", "verified": false},
-    {"id": "playwright", "name": "Playwright Browser", "category": "Web", "description": "Browser automation (navigate, click, extract).", "transport": "stdio", "command": "npx", "args": ["@playwright/mcp@latest"], "env": [], "auth": "none", "verified": false},
-    {"id": "brave-search", "name": "Brave Search", "category": "Web", "description": "Web search through the Brave Search API.", "transport": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-brave-search"], "env": ["BRAVE_API_KEY"], "auth": "api_key", "verified": false},
-    {"id": "github", "name": "GitHub", "category": "Dev", "description": "Repos, issues, PRs. Header Authorization = 'Bearer <personal access token>'.", "transport": "http", "url": "https://api.githubcopilot.com/mcp/", "env": ["Authorization"], "auth": "api_key", "verified": false},
-    {"id": "notion", "name": "Notion", "category": "Notes", "description": "Search and edit Notion pages (internal integration token).", "transport": "stdio", "command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"], "env": ["NOTION_TOKEN"], "auth": "api_key", "verified": false},
-    {"id": "slack", "name": "Slack", "category": "Communication", "description": "Read/post Slack messages with a bot token.", "transport": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-slack"], "env": ["SLACK_BOT_TOKEN", "SLACK_TEAM_ID"], "auth": "api_key", "verified": false},
-    {"id": "postgres", "name": "PostgreSQL (read-only)", "category": "Data", "description": "Query a Postgres database read-only. Edit the last argument to your connection URL.", "transport": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-postgres", "postgresql://user:pass@host/db"], "env": [], "auth": "none", "verified": false},
-    {"id": "sqlite", "name": "SQLite", "category": "Data", "description": "Query a SQLite file. Edit the db path.", "transport": "stdio", "command": "uvx", "args": ["mcp-server-sqlite", "--db-path", "/path/to/db.sqlite"], "env": [], "auth": "none", "verified": false},
-    {"id": "google-calendar", "name": "Google Calendar", "category": "Calendar / Email", "description": "Community server. Needs YOUR Google OAuth client JSON (GOOGLE_OAUTH_CREDENTIALS = path) and a one-time browser auth.", "transport": "stdio", "command": "npx", "args": ["-y", "@cocal/google-calendar-mcp"], "env": ["GOOGLE_OAUTH_CREDENTIALS"], "auth": "oauth_client", "verified": false},
-    {"id": "gmail", "name": "Gmail", "category": "Calendar / Email", "description": "Community server. Needs your own Google OAuth client and one-time browser auth.", "transport": "stdio", "command": "npx", "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp"], "env": [], "auth": "oauth_client", "verified": false},
-    {"id": "linear", "name": "Linear", "category": "Dev", "description": "Issues and projects (remote server, OAuth). Not connectable in this build.", "transport": "http", "url": "https://mcp.linear.app/mcp", "env": [], "auth": "oauth", "verified": false},
-    {"id": "sentry", "name": "Sentry", "category": "Dev", "description": "Errors and issues (remote server, OAuth). Not connectable in this build.", "transport": "http", "url": "https://mcp.sentry.dev/mcp", "env": [], "auth": "oauth", "verified": false}
+    {
+      "id": "fetch",
+      "name": "Web Fetch",
+      "category": "Web",
+      "description": "Read any web page as clean text.",
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-fetch"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "time",
+      "name": "Time & Timezones",
+      "category": "Utilities",
+      "description": "Current time and time zone conversion.",
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-time"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "filesystem",
+      "name": "Filesystem",
+      "category": "Files",
+      "description": "Read and write files in one folder.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/path/to/allowed/dir"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "context7",
+      "name": "Context7 Docs",
+      "category": "Dev",
+      "description": "Up-to-date documentation for code libraries.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@upstash/context7-mcp"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright Browser",
+      "category": "Web",
+      "description": "Browse websites: open, click, read.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "@playwright/mcp@latest"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "brave-search",
+      "name": "Brave Search",
+      "category": "Web",
+      "description": "Search the web with Brave.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-brave-search"
+      ],
+      "env": [
+        "BRAVE_API_KEY"
+      ],
+      "auth": "api_key",
+      "verified": false
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "category": "Dev",
+      "description": "Repos, issues and pull requests.",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "env": [
+        "Authorization"
+      ],
+      "auth": "api_key",
+      "verified": false
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "category": "Notes",
+      "description": "Search and edit your Notion pages.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@notionhq/notion-mcp-server"
+      ],
+      "env": [
+        "NOTION_TOKEN"
+      ],
+      "auth": "api_key",
+      "verified": false
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "category": "Messages",
+      "description": "Read and post Slack messages.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-slack"
+      ],
+      "env": [
+        "SLACK_BOT_TOKEN",
+        "SLACK_TEAM_ID"
+      ],
+      "auth": "api_key",
+      "verified": false
+    },
+    {
+      "id": "postgres",
+      "name": "PostgreSQL (read-only)",
+      "category": "Data",
+      "description": "Query a Postgres database (read-only).",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-postgres",
+        "postgresql://user:pass@host/db"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "sqlite",
+      "name": "SQLite",
+      "category": "Data",
+      "description": "Query a SQLite file.",
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-sqlite",
+        "--db-path",
+        "/path/to/db.sqlite"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false
+    },
+    {
+      "id": "google-calendar",
+      "name": "Google Calendar",
+      "category": "Calendar & mail",
+      "description": "Your calendar. Needs a Google OAuth client and a browser sign-in.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@cocal/google-calendar-mcp"
+      ],
+      "env": [
+        "GOOGLE_OAUTH_CREDENTIALS"
+      ],
+      "auth": "oauth_client",
+      "verified": false
+    },
+    {
+      "id": "gmail",
+      "name": "Gmail",
+      "category": "Calendar & mail",
+      "description": "Your mail. Needs a Google OAuth client and a browser sign-in.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@gongrzhe/server-gmail-autoauth-mcp"
+      ],
+      "env": [],
+      "auth": "oauth_client",
+      "verified": false
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "category": "Dev",
+      "description": "Issues and projects. Needs OAuth, not supported yet.",
+      "transport": "http",
+      "url": "https://mcp.linear.app/mcp",
+      "env": [],
+      "auth": "oauth",
+      "verified": false
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "category": "Dev",
+      "description": "Errors and issues. Needs OAuth, not supported yet.",
+      "transport": "http",
+      "url": "https://mcp.sentry.dev/mcp",
+      "env": [],
+      "auth": "oauth",
+      "verified": false
+    },
+    {
+      "id": "memory",
+      "name": "Knowledge Graph Memory",
+      "category": "Notes",
+      "description": "A small graph of facts the agent can write and recall.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-memory"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false,
+      "url": null
+    },
+    {
+      "id": "sequential-thinking",
+      "name": "Sequential Thinking",
+      "category": "Utilities",
+      "description": "Step-by-step reasoning scratchpad for hard problems.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false,
+      "url": null
+    },
+    {
+      "id": "git",
+      "name": "Git",
+      "category": "Dev",
+      "description": "Read and search a local git repository.",
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-git"
+      ],
+      "env": [],
+      "auth": "none",
+      "verified": false,
+      "url": null
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "category": "Docs",
+      "description": "Ask questions about any public GitHub repository.",
+      "transport": "http",
+      "url": "https://mcp.deepwiki.com/mcp",
+      "env": [],
+      "auth": "none",
+      "verified": false,
+      "command": null
+    },
+    {
+      "id": "ms-learn",
+      "name": "Microsoft Learn",
+      "category": "Docs",
+      "description": "Search official Microsoft and Azure documentation.",
+      "transport": "http",
+      "url": "https://learn.microsoft.com/api/mcp",
+      "env": [],
+      "auth": "none",
+      "verified": false,
+      "command": null
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "category": "Web",
+      "description": "Scrape and crawl websites into clean text.",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "firecrawl-mcp"
+      ],
+      "env": [
+        "FIRECRAWL_API_KEY"
+      ],
+      "auth": "api_key",
+      "verified": false,
+      "url": null
+    }
+  ],
+  "popular": [
+    "fetch",
+    "context7",
+    "playwright",
+    "filesystem",
+    "github",
+    "notion",
+    "brave-search",
+    "deepwiki"
   ]
 }

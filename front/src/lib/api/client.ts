@@ -23,15 +23,27 @@ export class ApiError extends Error {
 
 const fill = (tpl: string, params?: Record<string, unknown>) => tpl.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(String(params?.[k] ?? "")));
 
+/** Every request ends: after this many seconds it fails with a clear message instead of spinning forever. */
+export const TIMEOUT_S = 60;
+
 async function request(method: Method, tpl: string, opts: { path?: Record<string, unknown>; query?: Record<string, unknown>; json?: unknown } = {}): Promise<unknown> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-  const res = await fetch(fill(tpl, opts.path) + (qs.size ? `?${qs}` : ""), {
-    method: method.toUpperCase(),
-    headers: opts.json !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: opts.json !== undefined ? JSON.stringify(opts.json) : undefined,
-    cache: "no-store",
-  });
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT_S * 1000);
+  let res: Response;
+  try {
+    res = await fetch(fill(tpl, opts.path) + (qs.size ? `?${qs}` : ""), {
+      method: method.toUpperCase(),
+      headers: opts.json !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: opts.json !== undefined ? JSON.stringify(opts.json) : undefined,
+      cache: "no-store",
+      signal: ctl.signal,
+    });
+  } catch (e) {
+    // status 0 = never got an answer. Two different stories for the user: slow vs. unreachable.
+    throw new ApiError(0, ctl.signal.aborted ? `No answer after ${TIMEOUT_S} s. The server may be busy or stuck.` : "Can't reach the app server. Is it running?");
+  } finally { clearTimeout(timer); }
+  if (res.status === 502 || res.status === 503 || res.status === 504) throw new ApiError(res.status, "The app is up, but the agent server is not answering.");
   if (!res.ok) {
     let msg = res.statusText || `HTTP ${res.status}`;
     try {

@@ -1,9 +1,10 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, fmtCost, runStreamUrl, tz } from "@/lib/api";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, runStreamUrl, tz } from "@/lib/api";
 import { msgOf } from "@/lib/ui";
-import { useDictation } from "@/lib/dictation";
+import { useVoice } from "@/lib/voice/useVoice";
+import { MicButton, VoiceStrip } from "@/components/voice/Mic";
 import { toMsg, type Conv, type ModelCfg, type Msg, type Question, type RunEvent, type Todo } from "@/lib/types";
 import { motion } from "motion/react";
 import Icon from "./Icons";
@@ -12,13 +13,15 @@ import ProgressRing from "./ui/ProgressRing";
 import Tip from "./ui/Tip";
 import Markdown from "./Markdown";
 import SidePanel from "./SidePanel";
-import ToolGroup from "./ToolCard";
+import Turn from "./Turn";
 
 const SUGGEST_MAIN = ["What should I focus on today?", "Remind me tomorrow morning to follow up on this", "Keep an eye on this and tell me if something changes", "Draft a reply for me to review"];
 type Decision = "allow" | "allow_session" | "deny";
 
 /** id=null → a new channel is created on first send. main=true → the single continuous thread. */
-export default function Chat({ id, main = false }: { id: string | null; main?: boolean }) {
+/** draft=true: the throw-away chat inside Tasks (no header, no suggestions). autoSend: first message to send once loaded. */
+export default function Chat({ id, main = false, draft = false, autoSend }: { id: string | null; main?: boolean; draft?: boolean; autoSend?: string }) {
+  const autoSent = useRef(false);
   const router = useRouter();
   const [conv, setConv] = useState<Conv | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -39,7 +42,10 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
   const stick = useRef(true);
   const inputRef = useRef(input);
   inputRef.current = input;
-  const dict = useDictation(useCallback(() => inputRef.current, []), setInput);
+  const voice = useVoice(useCallback(() => inputRef.current, []), setInput);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // the box follows its content both ways: grows while typing, shrinks back when sent or cleared
+  useLayoutEffect(() => { const t = box.current; if (!t) return; t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 220) + "px"; }, [input]);
 
   useEffect(() => { api.get("/api/models").then((m) => setModels(m.filter((x) => x.enabled))).catch(() => {}); }, []);
   useEffect(() => { const q = matchMedia("(max-width: 800px)"); setMobile(q.matches); const f = () => setMobile(q.matches); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
@@ -99,6 +105,7 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
     api.get("/api/conversations/{cid}", { path: { cid: id } }).then((c) => {
       setConv(c); setMsgs(c.messages.map(toMsg)); setModelId(c.model_config_id ?? ""); setTodos(c.todos ?? []);
       if (c.active_run_id) attach(c.active_run_id, id);
+      else if (autoSend && !autoSent.current && c.messages.length === 0) { autoSent.current = true; sendRef.current?.(autoSend); }
     }).catch((e) => setError(msgOf(e)));
     return () => abortRef.current?.abort();
   }, [id, attach]);
@@ -118,7 +125,7 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
   const send = async (text = input) => {
     if ((!text.trim() && !files.length) || running) return;
     setError(null);
-    if (dict.active) dict.toggle();
+    if (voice.active) voice.release();
     let cid = id;
     try {
       if (!cid) { const c = await api.post("/api/conversations", { json: { model_config_id: modelId || null } }); cid = c.id; }
@@ -131,6 +138,7 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
     } catch (e) { setError(msgOf(e)); }
   };
 
+  const sendRef = useRef(send); sendRef.current = send;
   const stop = () => { if (runRef.current) api.post("/api/runs/{rid}/cancel", { path: { rid: runRef.current } }).catch(() => {}); };
   const approve = (callId: string, d: Decision) => {
     if (!runRef.current) return;
@@ -162,6 +170,14 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
     setFiles(out.slice(0, 5));
   };
 
+  // user message, then one Turn per run of assistant rounds
+  const groups: ({ user: Msg; rounds?: undefined } | { user?: undefined; rounds: Msg[] })[] = [];
+  for (const m of msgs) {
+    const g = groups[groups.length - 1];
+    if (m.role === "user") groups.push({ user: m });
+    else if (g && g.rounds && m.model !== "background" && g.rounds[0].model !== "background") g.rounds.push(m);
+    else groups.push({ rounds: [m] });
+  }
   const awaiting = !!question || msgs.some((m) => m.tool_calls.some((t) => t.awaiting));
   const dotState = awaiting ? "waiting" : running ? "working" : "idle";
   const last = msgs.length ? msgs[msgs.length - 1] : null;
@@ -170,9 +186,9 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
   const title = main ? "Main thread" : conv?.title ?? "New channel";
 
   return (
-    <div className="chat">
+    <div className={"chat" + (draft ? " draft" : "")}>
       <div className="chatcol">
-        <header className="chathead">
+        {!draft && <header className="chathead">
           <div className="row" style={{ minWidth: 0 }}>
             <button className="iconbtn mobile-only" aria-label="Open menu" onClick={() => window.dispatchEvent(new Event("open-drawer"))}><Icon n="side" /></button>
             <AgentDots size={26} state={dotState} />
@@ -189,11 +205,11 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
               </button>
             </Tip>
           </div>
-        </header>
+        </header>}
 
         <div className="scroll" ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 80; }}>
           <div className="thread">
-            {empty && (
+            {empty && !draft && (
               <div className="hero">
                 <AgentDots size={72} state={dotState} shape="flower" />
                 <h1>{main ? "How can I help?" : "A new channel"}</h1>
@@ -202,27 +218,16 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
                 {main && <div className="chips">{SUGGEST_MAIN.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}</div>}
               </div>
             )}
-            {msgs.map((m, idx) => m.role === "user" ? (
-              <motion.div key={m.id} className="umsg" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}><div className="bubble">
-                {m.attachments?.map((a) => <span key={a.name} className="attach"><Icon n="clip" size={14} />{a.name}</span>)}
-                <div className="pre">{m.text}</div>
+            {groups.map((g, gi) => g.user ? (
+              <motion.div key={g.user.id} className="umsg" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}><div className="bubble">
+                {g.user.attachments?.map((a) => <span key={a.name} className="attach"><Icon n="clip" size={14} />{a.name}</span>)}
+                <div className="pre">{g.user.text}</div>
               </div></motion.div>
             ) : (
-              <motion.div key={m.id} className="amsg" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}>
-                {m.model === "background" && <div className="bg-badge"><i />Worked on this in the background</div>}
-                {m.reasoning && <details className="think"><summary>Thinking</summary><div className="pre">{m.reasoning}</div></details>}
-                {m.tool_calls.length > 0 && <ToolGroup calls={m.tool_calls} onApprove={approve} live={running && idx === msgs.length - 1} />}
-                {m.text && <Markdown text={m.text} />}
-                {(m.text || (m.usage?.input ?? 0) > 0) && (
-                  <div className="meta">
-                    {m.text && <button onClick={() => navigator.clipboard.writeText(m.text)}><Icon n="copy" size={14} />Copy</button>}
-                    {idx === msgs.length - 1 && !running && id && m.model !== "background" && <button onClick={regenerate}><Icon n="retry" size={14} />Retry</button>}
-                    {m.usage && (m.usage.input ?? 0) > 0 && <><span>{m.model}</span><span>{m.usage.input} in · {m.usage.output} out{m.usage.cached ? ` · ${m.usage.cached} cached` : ""}</span><span>{fmtCost(m.usage.cost)}</span></>}
-                  </div>
-                )}
-              </motion.div>
+              <Turn key={g.rounds[0].id} rounds={g.rounds} live={running && gi === groups.length - 1} last={gi === groups.length - 1} onApprove={approve}
+                onRetry={id && !running ? regenerate : undefined} onContinue={!running ? () => send("Continue from where you stopped, then give me the final answer.") : undefined} />
             ))}
-            {showThinking && <div className="amsg"><span className="dots"><i /><i /><i /></span></div>}
+            {showThinking && <Turn rounds={[]} live last onApprove={approve} />}
             {question && (
               <div className="qcard">
                 <p>{question.question}</p>
@@ -239,14 +244,14 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
         <div className="composerwrap"><div className="thread">
           <div className="composer">
             {files.length > 0 && <div className="row wrap">{files.map((f, i) => <span key={i} className="attach"><Icon n="clip" size={14} />{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" size={12} /></button></span>)}</div>}
-            <textarea rows={1} value={input} aria-label="Message" enterKeyHint="send" placeholder={dict.active ? "Listening…" : main ? "Tell your agent what you need…" : "Message this channel…"}
-              onChange={(e) => { setInput(e.target.value); e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 220) + "px"; }}
+            <VoiceStrip v={voice} />
+            <textarea ref={box} rows={1} value={input} aria-label="Message" enterKeyHint="send" placeholder={draft ? "Change something, or say it's done…" : main ? "Tell your agent what you need…" : "Message this channel…"}
+              onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !mobile) { e.preventDefault(); send(); } }} />
             <div className="row between">
               <div className="row" style={{ gap: 0 }}>
-                <label className="iconbtn" title="Attach text files" aria-label="Attach text files"><Icon n="clip" /><input type="file" multiple hidden onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} /></label>
-                <button className={"iconbtn" + (dict.active ? " rec" : "")} title="Dictate" aria-label="Dictate" aria-pressed={dict.active} onClick={dict.toggle}><Icon n="mic" /></button>
-                {dict.err && <span className="errtext small">{dict.err}</span>}
+                {!draft && <label className="iconbtn" title="Attach text files" aria-label="Attach text files"><Icon n="clip" /><input type="file" multiple hidden onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} /></label>}
+                <MicButton v={voice} />
               </div>
               {running ? <button className="send stop" title="Stop" aria-label="Stop" onClick={stop}><Icon n="stop" size={16} /></button>
                 : <button className="send" title="Send" aria-label="Send" disabled={!input.trim() && !files.length} onClick={() => send()}><Icon n="up" size={18} /></button>}
@@ -254,6 +259,7 @@ export default function Chat({ id, main = false }: { id: string | null; main?: b
           </div>
         </div></div>
       </div>
+      {voice.sheet}
       <SidePanel open={panel} todos={todos} tick={tick} sheet={mobile} onClose={() => setPanel(false)} />
     </div>
   );

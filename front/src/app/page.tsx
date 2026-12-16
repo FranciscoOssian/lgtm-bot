@@ -1,15 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Icon from "@/components/Icons";
-import AgentDots from "@/components/ui/AgentDots";
 import Markdown from "@/components/Markdown";
-import { ago, api, S, tz } from "@/lib/api";
+import NeedsYou from "@/components/NeedsYou";
+import AgentDots from "@/components/ui/AgentDots";
+import { Group, Row, Section } from "@/components/ui/List";
+import Switch from "@/components/ui/Switch";
+import { MicButton, VoiceStrip } from "@/components/voice/Mic";
+import { ago, api, tz } from "@/lib/api";
 import { Err, msgOf, useGet } from "@/lib/ui";
+import { useVoice } from "@/lib/voice/useVoice";
 
 const greet = () => { const h = new Date().getHours(); return h < 5 ? "Still up?" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
-const when = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const when = (iso: string) => { const d = new Date(iso), t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { weekday: "short" }) + " " + t; };
 
 export default function Home() {
   const router = useRouter();
@@ -17,80 +22,67 @@ export default function Home() {
   const { data: appr, reload: reloadAppr } = useGet("/api/approvals", undefined, 4000);
   const { data: models } = useGet("/api/models");
   const [text, setText] = useState("");
-  const [hour, setHour] = useState("08:30");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [now, setNow] = useState("");
-  useEffect(() => { setNow(greet()); }, []);
+  const [hello, setHello] = useState("");
+  const ta = useRef<HTMLTextAreaElement>(null), textRef = useRef(text);
+  textRef.current = text;
+  const voice = useVoice(useCallback(() => textRef.current, []), setText);
+  useEffect(() => { setHello(greet()); }, []);
+  useEffect(() => { const el = ta.current; if (el) { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 220) + "px"; } }, [text]);
 
-  const handoff = async (t = text) => {
-    if (!t.trim() || busy) return;
-    setBusy(true); setErr(null);
+  const handoff = async () => {
+    const t = text.trim();
+    if (!t || busy) return;
+    voice.release(); setBusy(true); setErr(null);
     try {
-      const c = await api.post("/api/conversations", { json: { title: t.trim().slice(0, 40) } });
+      const c = await api.post("/api/conversations", { json: { title: t.slice(0, 40) } });
       await api.post("/api/conversations/{cid}/messages", { path: { cid: c.id }, json: { text: t, tz: tz() } });
       router.push(`/c/${c.id}`);
     } catch (e) { setErr(msgOf(e)); setBusy(false); }
   };
-  const enableBrief = async () => {
-    const [hh, mm] = hour.split(":").map(Number);
-    try { await api.post("/api/brief", { json: { enabled: true, timezone: tz(), hour: hh, minute: mm } }); reload(); } catch (e) { setErr(msgOf(e)); }
-  };
-  const decide = async (a: S["PendingApproval"], d: "allow" | "deny") => {
-    try { await api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid: a.run_id, call_id: a.id }, json: { decision: d } }); reloadAppr(); reload(); } catch (e) { setErr(msgOf(e)); }
+  const setBrief = async (on: boolean) => {
+    try { await api.post("/api/brief", { json: { enabled: on, timezone: tz(), hour: 8, minute: 30 } }); reload(); } catch (e) { setErr(msgOf(e)); }
   };
 
-  const noModel = models && models.length === 0;
+  const state = !h ? "idle" : h.paused ? "paused" : (appr?.length ?? 0) > 0 ? "waiting" : h.running.length ? "working" : "idle";
   return (
-    <div className="page">
-      <div className="row" style={{ gap: 16, alignItems: "center" }}>
-        <AgentDots size={56} state={!h ? "idle" : h.paused ? "paused" : (appr?.length ?? 0) > 0 ? "waiting" : h.running.length ? "working" : "idle"} />
-        <div><h1 className="greet">{now}</h1><p className="muted" style={{ margin: "2px 0 0" }}>{h?.paused ? "Paused — nothing runs in the background." : (appr?.length ?? 0) > 0 ? "Something needs you." : h?.running.length ? "Working on it." : "All quiet."}</p></div>
+    <div className="xpage">
+      <div className="xhero">
+        <button className="mobile-only" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }} aria-label="Open channels" onClick={() => window.dispatchEvent(new Event("open-drawer"))}><AgentDots size={60} state={state} /></button>
+        <span className="desktop-only"><AgentDots size={60} state={state} /></span>
+        <div><h1>{hello}</h1>{h?.paused && <span className="xs">Paused. Nothing runs in the background.</span>}</div>
+        <div className="xtools">
+          <Link href="/settings" className="iconbtn mobile-only" aria-label="Settings"><Icon n="gear" /></Link>
+          <button className="iconbtn xbell mobile-only" aria-label="Notifications" onClick={() => window.dispatchEvent(new Event("open-bell"))}><Icon n="bell" />{(h?.unread ?? 0) > 0 && <em>{h?.unread}</em>}</button>
+        </div>
       </div>
       <Err msg={err} />
-      {noModel && <div className="card attn"><b>Connect a model to get started.</b> <span className="muted">Add a provider (DeepSeek, OpenAI, Anthropic…) with your own key. </span><Link href="/settings">Open settings →</Link></div>}
 
-      {appr && appr.length > 0 && (
-        <section className="card attn">
-          <h3>Needs you</h3>
-          {appr.map((a) => (
-            <div key={a.id} className="item">
-              <div className="grow"><b>{a.name}</b> <span className="muted small">in {a.title}{a.unattended ? " · working in the background" : ""}</span><div className="clip small muted">{a.args}</div></div>
-              <div className="row"><button className="btn primary sm" onClick={() => decide(a, "allow")}>Approve</button><button className="btn danger sm" onClick={() => decide(a, "deny")}>Decline</button></div>
-            </div>
-          ))}
-        </section>
-      )}
+      {models && models.length === 0 && <Group><Row icon="sparkle" tone="amber" title="Connect a model to begin" sub="Add DeepSeek, OpenAI, Anthropic…" href="/settings/models" chev /></Group>}
+      <NeedsYou items={appr ?? []} onDone={() => { reloadAppr(); reload(); }} />
 
-      {h && (h.brief.enabled
-        ? h.brief.latest ? <section className="card briefcard"><h3>Morning brief <span className="muted small">· {ago(h.brief.latest.at)}</span></h3><Markdown text={h.brief.latest.text} /></section> : <section className="card"><h3>Morning brief is on</h3><p className="muted small">Your first brief arrives at the next scheduled time. <Link href="/scheduled">See schedule →</Link></p></section>
-        : <section className="card"><h3>Start the day with a brief</h3>
-            <p className="muted">Every morning your agent will message you the few things that matter: priorities, decisions waiting on you, what to prepare. It works better once you connect your calendar and email.</p>
-            <div className="row wrap"><input type="time" aria-label="Brief time" value={hour} onChange={(e) => setHour(e.target.value)} style={{ width: 160 }} /><button className="btn primary" onClick={enableBrief}>Turn on morning brief</button><Link href="/connectors" className="small">Connect apps →</Link></div></section>)}
+      <div className="xcomposer">
+        <VoiceStrip v={voice} />
+        <textarea ref={ta} rows={1} value={text} aria-label="What should the agent do?" enterKeyHint="send" placeholder="Hand something off…" onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia("(max-width: 800px)").matches) { e.preventDefault(); handoff(); } }} />
+        <div className="xact"><MicButton v={voice} /><button className="send" aria-label="Send" disabled={!text.trim() || busy} onClick={handoff}><Icon n={busy ? "spin" : "up"} spin={busy} size={18} /></button></div>
+      </div>
+      {voice.sheet}
 
       {h && h.running.length > 0 && (
-        <section className="card"><h3>Working now</h3>
-          {h.running.map((r) => <div key={r.run_id} className="item"><span><i className="spin" style={{ marginRight: 8 }} />{r.title}{r.headless ? <span className="muted small"> · background</span> : ""}</span><Link href={r.conversation_id === h.main_id ? "/chat" : `/c/${r.conversation_id}`} className="small">Open →</Link></div>)}
-        </section>
+        <Section title="Working now"><Group>{h.running.map((r) => <Row key={r.run_id} dot="run" title={r.title} sub={r.headless ? "On its own" : undefined} href={r.conversation_id === h.main_id ? "/chat" : `/c/${r.conversation_id}`} chev />)}</Group></Section>
       )}
 
-      <section className="card">
-        <h3>Hand something off</h3>
-        <div className="composer" style={{ boxShadow: "none" }}>
-          <textarea rows={2} aria-label="What should the agent do?" value={text} placeholder="e.g. Research the best three options for … and give me a recommendation by tonight" onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia("(max-width: 800px)").matches) { e.preventDefault(); handoff(); } }} />
-          <div className="row between"><span className="muted small desktop-only">Starts a new channel. It keeps working even if you close this tab.</span><button className="send" aria-label="Send" disabled={!text.trim() || busy} onClick={() => handoff()}><Icon n="up" size={18} /></button></div>
-        </div>
-      </section>
+      {h && (h.brief.enabled && h.brief.latest
+        ? <section className="xcardbox xbrief"><h3><Icon n="sunrise" size={18} />Morning brief <span className="xs">{ago(h.brief.latest.at)}</span></h3><Markdown text={h.brief.latest.text} /></section>
+        : <Group><Row icon="sunrise" title="Morning brief" sub={h.brief.enabled ? "Your first one arrives tomorrow morning" : "A few lines to start the day"} right={<Switch checked={h.brief.enabled} onChange={setBrief} label="Morning brief" />} /></Group>)}
 
-      <div className="grid">
-        <section className="card"><h3>Coming up</h3>
-          {h?.upcoming?.length ? h.upcoming.map((t) => <div key={t.id} className="upnext"><time>{when(t.next_run_at)}</time><span className="clip">{t.title}</span></div>) : <p className="muted small">Nothing scheduled. Ask the agent for recurring work, or add it in <Link href="/scheduled">Scheduled</Link>.</p>}
-        </section>
-        <section className="card"><h3>Recent updates</h3>
-          {h?.updates?.length ? h.updates.map((n) => <Link key={n.id} href={n.link ?? "/inbox"} style={{ display: "block", color: "inherit", padding: "4px 0" }}><b className={n.read ? "" : "serif"}>{n.title}</b> <span className="muted small">{ago(n.ts)}</span><div className="clip small muted">{n.body}</div></Link>) : <p className="muted small">When the agent finishes background work or needs your attention, it shows up here and in your Inbox.</p>}
-        </section>
-      </div>
+      {h && h.upcoming.length > 0 && (
+        <Section title="Coming up" right={<Link href="/tasks" className="xs">All tasks</Link>}>
+          <div className="xcardbox"><ul className="xtimeline">{h.upcoming.map((t) => <li key={t.id}><i className="xdot" /><span className="xmain"><time>{when(t.next_run_at)}</time><span className="xt">{t.title}</span></span></li>)}</ul></div>
+        </Section>
+      )}
     </div>
   );
 }

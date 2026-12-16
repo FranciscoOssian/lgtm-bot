@@ -330,7 +330,8 @@ export interface paths {
         };
         /**
          * Registry Search
-         * @description Discoverable & UNTRUSTED: queries the official MCP registry server-side. Nothing here is auto-connected.
+         * @description Search a local snapshot of the official MCP Registry (refreshed hourly in the background). UNTRUSTED: nothing here is auto-connected.
+         *     With q shorter than 2 characters it only reports the snapshot state (used to warm it).
          */
         get: operations["registry_search_api_mcp_registry_search_get"];
         put?: never;
@@ -689,6 +690,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stt/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which server-side speech engines can be used right now */
+        get: operations["stt_status_api_stt_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stt/ticket": {
         parameters: {
             query?: never;
@@ -1023,6 +1041,11 @@ export interface components {
             model_config_id?: string | null;
             /** Pinned */
             pinned?: boolean | null;
+            /**
+             * Purpose
+             * @description 'task' creates a throw-away draft chat that can only create/edit tasks
+             */
+            purpose?: "task" | null;
             /** Title */
             title?: string | null;
         };
@@ -1034,10 +1057,10 @@ export interface components {
             id: string;
             /**
              * Kind
-             * @description main = the single continuous thread; chat = a channel; task = a scheduled run's trace
+             * @description main = the single continuous thread; chat = a channel; task = a scheduled run's trace; draft = a throw-away chat that only creates or edits tasks (hidden from lists, deleted when closed)
              * @enum {string}
              */
-            kind: "main" | "chat" | "task";
+            kind: "main" | "chat" | "task" | "draft";
             /** Messages */
             messages: components["schemas"]["MessageOut"][];
             /** Model Config Id */
@@ -1065,10 +1088,10 @@ export interface components {
             id: string;
             /**
              * Kind
-             * @description main = the single continuous thread; chat = a channel; task = a scheduled run's trace
+             * @description main = the single continuous thread; chat = a channel; task = a scheduled run's trace; draft = a throw-away chat that only creates or edits tasks (hidden from lists, deleted when closed)
              * @enum {string}
              */
-            kind: "main" | "chat" | "task";
+            kind: "main" | "chat" | "task" | "draft";
             /** Model Config Id */
             model_config_id: string | null;
             /** Pinned */
@@ -1212,6 +1235,12 @@ export interface components {
             entries: components["schemas"]["CatalogEntry"][];
             /** Note */
             note: string;
+            /**
+             * Popular
+             * @description Entry ids to feature first, in order
+             * @default []
+             */
+            popular?: string[];
         };
         /** McpIn */
         McpIn: {
@@ -1433,6 +1462,16 @@ export interface components {
              * @default 0
              */
             output?: number;
+            /**
+             * Stop
+             * @description Set on the last message of a run that ended without a final answer: max_iterations, timeout, token_budget, cancelled, error, or no_reply (finished with no text)
+             */
+            stop?: string | null;
+            /**
+             * Stop Detail
+             * @description The provider or internal error message, when stop is error
+             */
+            stop_detail?: string | null;
         };
         /** ModelIn */
         ModelIn: {
@@ -1706,27 +1745,85 @@ export interface components {
             /** Embedded */
             embedded: number;
         };
-        /** RegistryPackage */
-        RegistryPackage: {
-            /** Id */
-            id?: string | null;
-            /** Registry */
-            registry?: string | null;
+        /**
+         * RegistryLaunch
+         * @description How this app can run a registry server (remote URL, or an npm / PyPI package through npx / uvx).
+         */
+        RegistryLaunch: {
+            /**
+             * Args
+             * @default []
+             */
+            args?: string[];
+            /** Command */
+            command?: string | null;
+            /**
+             * Env
+             * @description Names of environment variables / HTTP headers the server declares
+             * @default []
+             */
+            env?: string[];
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "stdio" | "http";
+            /** Url */
+            url?: string | null;
         };
-        /** RegistryServer */
+        /** RegistrySearch */
+        RegistrySearch: {
+            /**
+             * Detail
+             * @description Why it is unavailable (e.g. 'HTTP 503'), or that the snapshot is stale
+             */
+            detail?: string | null;
+            /** Items */
+            items: components["schemas"]["RegistryServer"][];
+            /**
+             * State
+             * @description ready = snapshot available; loading = first download in progress; unavailable = registry unreachable and no snapshot
+             * @enum {string}
+             */
+            state: "ready" | "loading" | "unavailable";
+            /**
+             * Total
+             * @description Runnable servers in the snapshot
+             */
+            total: number;
+        };
+        /**
+         * RegistryServer
+         * @description UNTRUSTED third-party metadata from the official MCP Registry.
+         */
         RegistryServer: {
             /** Description */
             description: string;
+            /**
+             * Icon
+             * @description https icon URL declared by the publisher (untrusted)
+             */
+            icon?: string | null;
+            launch: components["schemas"]["RegistryLaunch"];
             /** Name */
-            name: string | null;
-            /** Packages */
-            packages: components["schemas"]["RegistryPackage"][];
-            /** Remotes */
-            remotes: (string | null)[];
+            name: string;
+            /**
+             * Publisher
+             * @description Namespace as claimed in the name, e.g. 'microsoft.com' or 'github.com/acme'. Not verified by this app
+             * @default
+             */
+            publisher?: string;
             /** Repository */
-            repository: string | null;
+            repository?: string | null;
+            /** Title */
+            title?: string | null;
+            /**
+             * Updated
+             * @description When the registry last updated this entry (ISO)
+             */
+            updated?: string | null;
             /** Version */
-            version: string | null;
+            version?: string | null;
         };
         /** RolesConfig */
         RolesConfig: {
@@ -1884,8 +1981,9 @@ export interface components {
             /**
              * Provider
              * @default deepgram
+             * @enum {string}
              */
-            provider?: string;
+            provider?: "deepgram" | "whisper";
         };
         /** SttConfigOut */
         SttConfigOut: {
@@ -1907,8 +2005,28 @@ export interface components {
             /**
              * Provider
              * @default deepgram
+             * @enum {string}
              */
-            provider?: string;
+            provider?: "deepgram" | "whisper";
+        };
+        /** SttEngineStatus */
+        SttEngineStatus: {
+            /**
+             * Detail
+             * @description Short reason when not ready (e.g. 'no API key', 'faster-whisper is not installed')
+             * @default
+             */
+            detail?: string;
+            /**
+             * Ready
+             * @description True when this engine can be used right now
+             */
+            ready: boolean;
+        };
+        /** SttStatus */
+        SttStatus: {
+            deepgram: components["schemas"]["SttEngineStatus"];
+            whisper: components["schemas"]["SttEngineStatus"];
         };
         /** SttTicket */
         SttTicket: {
@@ -2828,6 +2946,8 @@ export interface operations {
             query?: {
                 scope_id?: string | null;
                 limit?: number;
+                /** @description Only events from the last N days */
+                days?: number | null;
             };
             header?: never;
             path?: never;
@@ -2999,8 +3119,8 @@ export interface operations {
     };
     registry_search_api_mcp_registry_search_get: {
         parameters: {
-            query: {
-                q: string;
+            query?: {
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -3014,7 +3134,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegistryServer"][];
+                    "application/json": components["schemas"]["RegistrySearch"];
                 };
             };
             /** @description Validation Error */
@@ -3854,6 +3974,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stt_status_api_stt_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SttStatus"];
                 };
             };
         };

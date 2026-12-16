@@ -8,9 +8,36 @@ if (!chromium) { console.error("playwright-core not found (npm i -D playwright-c
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
 const OUT = new URL("./out/", import.meta.url).pathname; mkdirSync(OUT, { recursive: true });
-const ROUTES = ["/", "/chat", "/c/ch-1", "/inbox", "/scheduled", "/connectors", "/memory", "/activity", "/usage", "/settings"];
+const ROUTES = ["/", "/chat", "/c/ch-1", "/tasks", "/connectors", "/memory", "/settings", "/settings/models", "/settings/autonomy", "/settings/voice", "/settings/agent", "/settings/activity", "/inbox", "/scheduled"];
 const fails = [];
 const fail = (m) => { fails.push(m); console.log("  ✗", m); };
+
+
+// A dialog must never clip its own content: either it fits, or its body scrolls (and actually moves when scrolled).
+async function dialogScrolls(page, tag) {
+  const r = await page.evaluate(() => {
+    const p = document.querySelector(".sx-panel"), b = document.querySelector(".sx-body"); if (!p || !b) return null;
+    const clipped = p.scrollHeight > p.clientHeight + 1, over = b.scrollHeight > b.clientHeight + 1;
+    let moved = true; if (over) { const t0 = b.scrollTop; b.scrollTop = 1e6; moved = b.scrollTop > t0; b.scrollTop = t0; }
+    const bx = p.getBoundingClientRect();
+    // anything inside that hides part of itself (squeezed rows, inner scrollbars) — the body is the only allowed scroller
+    const squeezed = [...b.querySelectorAll("*")].filter((e) => { if (e.tagName === "TEXTAREA" || e.closest(".xdraft")) return false; const cs = getComputedStyle(e); return /(hidden|auto|scroll)/.test(cs.overflowY + cs.overflowX) && (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2) && e.clientHeight > 0; }).map((e) => e.className.toString().split(" ")[0] || e.tagName).slice(0, 3);
+    return { clipped, over, moved, fits: bx.top >= -1 && bx.bottom <= innerHeight + 1, squeezed };
+  });
+  if (!r) return;
+  if (r.clipped) fail(`${tag}: dialog clips its content (panel taller than it shows)`);
+  if (r.over && !r.moved) fail(`${tag}: dialog has hidden content but does not scroll`);
+  if (!r.fits) fail(`${tag}: dialog is taller than the screen`);
+  if (r.squeezed.length) fail(`${tag}: content cut inside the dialog (${r.squeezed.join(", ")})`);
+}
+// A wait indicator must be moving: sample its transform twice.
+async function spinnerMoves(page, tag) {
+  const a = await page.evaluate(() => { const s = document.querySelector("[data-spinner] svg"); return s ? getComputedStyle(s).transform : null; });
+  if (a === null) { fail(`${tag}: no spinner while waiting`); return; }
+  await page.waitForTimeout(220);
+  const b = await page.evaluate(() => { const s = document.querySelector("[data-spinner] svg"); return s ? getComputedStyle(s).transform : null; });
+  if (a === b) fail(`${tag}: spinner is not moving (${a})`);
+}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] });
 
@@ -29,7 +56,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       if (m.sw > m.cw + 1) fail(`${tag}: horizontal overflow (${m.sw} > ${m.cw})`);
       if (errs.length) fail(`${tag}: ${errs.slice(0, 2).join(" | ")}`);
       if (mobile) {
-        const small = await page.evaluate(() => [...document.querySelectorAll("a,button,input,select,textarea,[role=button]")].filter((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "inline" && e.type !== "hidden" && e.type !== "checkbox" && (r.height < 32 || r.width < 32) && !e.closest("details>summary") && !e.closest(".md") && !e.closest(".scrim"); }).map((e) => `${e.tagName.toLowerCase()}.${(e.className || "").toString().split(" ")[0]} "${(e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 20)}" ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
+        const small = await page.evaluate(() => [...document.querySelectorAll("a,button,input,select,textarea,[role=button]")].filter((e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "inline" && e.type !== "hidden" && e.type !== "checkbox" && (r.height < 32 || r.width < 32) && !e.closest("details>summary") && !e.closest(".md") && !e.closest(".scrim") && !e.classList.contains("xswitch"); }).map((e) => `${e.tagName.toLowerCase()}.${(e.className || "").toString().split(" ")[0]} "${(e.textContent || e.getAttribute("aria-label") || "").trim().slice(0, 20)}" ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`));
         if (small.length) fail(`${tag}: tap targets <32px: ${small.slice(0, 3).join("; ")}`);
       }
       if (scheme === "light" || route === "/") await page.screenshot({ path: `${OUT}${name}-${scheme}${route.replaceAll("/", "_") || "_"}.png` });
@@ -39,19 +66,132 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.goto(BASE + "/", { waitUntil: "networkidle" });
       if (mobile) {
         const tabs = await page.locator(".tabbar a, .tabbar button").count(); if (tabs !== 5) fail(`${name}: tab bar has ${tabs} items, expected 5`);
-        await page.click(".tabbar button"); await page.waitForTimeout(350);
-        if (!(await page.locator(".side.open").count())) fail("mobile: More does not open the drawer");
-        await page.screenshot({ path: `${OUT}mobile-drawer.png` }); await page.click(".scrim.on", { position: { x: 375, y: 30 } }); await page.waitForTimeout(300);
+        await page.screenshot({ path: `${OUT}mobile-tabs.png` });
       } else if (await page.locator(".tabbar").isVisible()) fail("desktop: tab bar must be hidden");
       const dark0 = await page.evaluate(() => document.documentElement.dataset.theme);
       await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
       if (!(await page.locator("textarea[aria-label=Message]").isVisible())) fail(`${name}: composer not visible`);
       if (mobile) { await page.click("button[aria-label='Progress and files']"); await page.waitForTimeout(600); await page.screenshot({ path: `${OUT}mobile-sheet.png` }); if (!(await page.locator(".side2.sheet").isVisible())) fail("mobile: side panel is not a sheet"); await page.click(".scrim.on", { position: { x: 375, y: 30 } }); await page.waitForTimeout(400); }
+      // thread: no blank turns, work is one line per turn, a run without an answer says why
+      { const blanks = await page.evaluate(() => [...document.querySelectorAll(".amsg")].filter((e) => !e.innerText.trim()).length); if (blanks) fail(`${name}: ${blanks} blank assistant turn(s) in the thread`); }
+      { const t = await page.locator(".xturn").count(); const turns = await page.locator(".amsg").count(); if (t < 2 || t > turns) fail(`${name}: expected one collapsed work line per turn (turns ${turns}, lines ${t})`); }
+      if (!(await page.locator(".xstop:has-text('step limit')").count())) fail(`${name}: a run that hit the step limit does not say so`);
+      if (await page.locator(".xsteps").count()) fail(`${name}: work details are open by default`);
+      const h0 = await page.locator("textarea[aria-label=Message]").evaluate((e) => e.offsetHeight);
+      await page.fill("textarea[aria-label=Message]", "line\n".repeat(8) + "end"); await page.waitForTimeout(100);
+      const hBig = await page.locator("textarea[aria-label=Message]").evaluate((e) => e.offsetHeight);
+      if (hBig <= h0) fail(`${name}: composer does not grow with text`);
       await page.fill("textarea[aria-label=Message]", "hello"); await page.click("button[aria-label=Send]"); await page.waitForSelector("text=on it.", { timeout: 8000 }).catch(() => fail(`${name}: streamed reply never rendered`));
+      { await page.waitForTimeout(300); const h1 = await page.locator("textarea[aria-label=Message]").evaluate((e) => e.offsetHeight); if (h1 > h0 + 2) fail(`${name}: composer stayed tall after sending (${h1} > ${h0})`); }
+      // approval: a separate card, fully on screen without scrolling, buttons clickable; the run then finishes
+      await page.fill("textarea[aria-label=Message]", "please approve this"); await page.click("button[aria-label=Send]");
+      await page.waitForSelector(".xask", { timeout: 6000 }).catch(() => fail(`${name}: approval card did not appear`)); await page.waitForTimeout(700);
+      { const r = await page.evaluate(() => { const a = document.querySelector(".xask"), sc = document.querySelector(".scroll"); if (!a || !sc) return null; const b = a.getBoundingClientRect(), v = sc.getBoundingClientRect(); return { inside: b.top >= v.top - 1 && b.bottom <= v.bottom + 1, inFold: !!a.closest(".xturn") }; });
+        if (r && !r.inside) fail(`${name}: approval card is not fully visible`);
+        const big = await page.evaluate(() => [...document.querySelectorAll(".xask svg, .xsteps svg, .xturn svg")].filter((e) => e.getBoundingClientRect().width > 30).length); if (big) fail(`${name}: ${big} oversized icon(s) in chat work/approval (class collision?)`); if (r?.inFold) fail(`${name}: approval card is inside the collapsible work line`); }
+      await page.screenshot({ path: `${OUT}${name}-approval.png` });
+      const allow = page.locator(".xask button:has-text('Allow')").first();
+      if (!(await allow.isVisible())) fail(`${name}: Allow button not visible`);
+      else { const hitOk = await allow.evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") === b; }); if (!hitOk) fail(`${name}: Allow button is covered`); await allow.click(); }
+      await page.waitForSelector("text=Approved and done.", { timeout: 6000 }).catch(() => fail(`${name}: run did not continue after approval`));
+      if (await page.locator(".xask").count()) fail(`${name}: approval card stayed after answering`);
       // hit-test: composer send button must be the topmost element at its centre
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
       if (!hit) fail(`${name}: send button is covered by another element`);
       void dark0;
+      // connectors: search -> community result -> sheet (inside viewport, Esc closes) -> connect -> row -> remove
+      await page.goto(BASE + "/connectors", { waitUntil: "networkidle" });
+      await page.fill("input[role=searchbox]", "git");
+      await page.waitForSelector(".xrow:has-text('git-tools') .xhit", { timeout: 4000 }).catch(() => fail(`${name}: connectors search shows no community result`));
+      await page.screenshot({ path: `${OUT}${name}-connectors-search.png` });
+      await page.click(".xrow:has-text('git-tools') .xhit").catch(() => {});
+      const dlg = page.locator("[role=dialog]"); await page.waitForTimeout(450);
+      if (!(await dlg.isVisible())) fail(`${name}: connect sheet did not open`);
+      else {
+        const bx = await dlg.boundingBox();
+        if (bx.x < -1 || bx.x + bx.width > vp.width + 1 || bx.y < -1 || bx.y + bx.height > vp.height + 1) fail(`${name}: connect sheet is outside the viewport (${JSON.stringify(bx)})`);
+        await page.screenshot({ path: `${OUT}${name}-connectors-sheet.png` }); await dialogScrolls(page, `${name} connect sheet`);
+        await page.keyboard.press("Escape"); await page.waitForTimeout(900);
+        if (await dlg.count()) fail(`${name}: Escape does not close the sheet`);
+      }
+      await page.fill("input[role=searchbox]", "");
+      await page.click("button[aria-label='Add Web Fetch']"); await page.waitForTimeout(450);
+      await page.click("[role=dialog] button[type=submit]");
+      await page.waitForSelector(".xrow:has-text('Web Fetch')", { timeout: 5000 }).catch(() => fail(`${name}: connected app never appeared in the list`));
+      await page.click(".xrow:has-text('Web Fetch') .xhit").catch(() => {}); await page.waitForTimeout(450);
+      await page.screenshot({ path: `${OUT}${name}-connectors-server.png` });
+      await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Web Fetch')").catch(() => {}); await page.waitForTimeout(450);
+      if (await page.locator(".xrow:has-text('Web Fetch')").count()) fail(`${name}: removing a connector did not remove its row`);
+      // bell sheet, tasks sheet, memory sheet, voice first-use sheet, settings detail
+      await page.goto(BASE + "/", { waitUntil: "networkidle" });
+      await page.locator(mobile ? ".xhero button.xbell" : "aside button.xbell").click({ timeout: 3000 }).catch((e) => fail(`${name}: bell button missing: ${String(e).split("\n").slice(0,4).join(" ")}`)); await page.waitForTimeout(450);
+      if (!(await page.locator("[role=dialog]").isVisible())) fail(`${name}: bell does not open a sheet`); else { await page.screenshot({ path: `${OUT}${name}-bell.png` }); await dialogScrolls(page, `${name} bell`); }
+      await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      await page.goto(BASE + "/tasks", { waitUntil: "networkidle" });
+      await page.click(".xrow:has-text('Weekly review') .xhit").catch(() => fail(`${name}: task row missing`)); await page.waitForTimeout(450);
+      if (await page.locator("[role=dialog]").isVisible()) { await page.screenshot({ path: `${OUT}${name}-task-detail.png` }); await dialogScrolls(page, `${name} task detail`); } else fail(`${name}: task detail did not open`);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      await page.click("button[aria-label='Create with a form']").catch(() => fail(`${name}: form button missing`)); await page.waitForTimeout(450);
+      { const need = await page.evaluate(() => { const b = document.querySelector(".sx-body"); return b ? b.scrollHeight - b.clientHeight : 0; }); if (need > 1) fail(`${name}: new task form needs ${need}px of scroll; it should fit`); }
+      if (await page.locator("[role=dialog] textarea").isVisible()) { await page.screenshot({ path: `${OUT}${name}-task-new.png` }); await dialogScrolls(page, `${name} new task`); } else fail(`${name}: new task sheet did not open`);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      // task chat: describe → throw-away chat schedules it → close deletes the chat, the task stays
+      await page.goto(BASE + "/tasks", { waitUntil: "networkidle" });
+      const before = await page.locator(".xrow").count();
+      await page.fill("textarea[aria-label='Describe a task']", "every weekday at 8 find C# jobs"); await page.click("button[aria-label='Create task']");
+      await page.waitForSelector("[role=dialog] >> text=Scheduled: weekdays at 08:00.", { timeout: 8000 }).catch(() => fail(`${name}: task chat did not answer`));
+      await page.screenshot({ path: `${OUT}${name}-task-chat.png` });
+      await page.keyboard.press("Escape"); await page.waitForTimeout(900);
+      const st = await (await fetch("http://127.0.0.1:4010/__mock/state")).json();
+      if (st.drafts !== 0) fail(`${name}: the task chat was not deleted on close`);
+      if ((await page.locator(".xrow").count()) <= before) fail(`${name}: the new task is not in the list after the chat`);
+      const chans = await page.locator("aside .conv, aside a[href^='/c/']").count();
+      if (chans > st.convs + 1) fail(`${name}: the task chat shows up in the channel list`);
+      await page.goto(BASE + "/memory", { waitUntil: "networkidle" });
+      await page.click(".xrow:has-text('Prefers short') .xhit").catch(() => fail(`${name}: memory row missing`)); await page.waitForTimeout(450);
+      if (await page.locator("[role=dialog] textarea").isVisible()) { await page.screenshot({ path: `${OUT}${name}-memory-sheet.png` }); await dialogScrolls(page, `${name} memory`); } else fail(`${name}: memory sheet did not open`);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      await page.goto(BASE + "/", { waitUntil: "networkidle" });
+      await page.click("button[aria-label^=Dictate]").catch(() => fail(`${name}: mic button missing`)); await page.waitForTimeout(500);
+      await page.screenshot({ path: `${OUT}${name}-voice-first-use.png` });
+      await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      // model sheet: the wait moves (normal and reduced motion), then lands on a drawn check; opening "Limits" keeps everything reachable
+      for (const rm of ["no-preference", "reduce"]) {
+        await page.emulateMedia({ reducedMotion: rm });
+        await page.goto(BASE + "/settings/models", { waitUntil: "networkidle" });
+        await page.click(".xrow:has-text('Demo chat') .xhit").catch(() => fail(`${name}: model row missing`)); await page.waitForTimeout(450);
+        await page.click("[role=dialog] .xrow:has-text('Check that it works') .xhit").catch(() => fail(`${name}: check row missing`)); await page.waitForTimeout(400);
+        await spinnerMoves(page, `${name}/${rm} model check`);
+        await page.waitForTimeout(3000);
+        if (!(await page.locator("[role=dialog] >> text=/\\d+s$/").count())) fail(`${name}/${rm}: no elapsed seconds after 3 s of waiting`);
+        if (rm === "no-preference") await page.screenshot({ path: `${OUT}${name}-model-waiting.png` });
+        await page.waitForSelector("[role=dialog] >> text=It answers", { timeout: 6000 }).catch(() => fail(`${name}/${rm}: model check never finished`));
+        await page.click("[role=dialog] summary:has-text('Limits')"); await page.waitForTimeout(700);
+        await dialogScrolls(page, `${name}/${rm} model sheet with limits open`);
+        if (!mobile) { const need = await page.evaluate(() => { const b = document.querySelector(".sx-body"); return b.scrollHeight - b.clientHeight; }); if (need > 1) fail(`${name}/${rm}: model sheet with limits open needs ${need}px of scroll; it should fit`); }
+        else { const over = await page.evaluate(() => { const b = document.querySelector(".sx-body"); return b.scrollHeight > b.clientHeight + 1; });
+          if (over) { const bx = await page.locator(".sx-body").boundingBox(); await page.mouse.move(bx.x + bx.width / 2, bx.y + bx.height / 2); await page.evaluate(() => { document.querySelector(".sx-body").scrollTop = 0; }); await page.mouse.wheel(0, 400); await page.waitForTimeout(300);
+            if ((await page.evaluate(() => document.querySelector(".sx-body").scrollTop)) <= 0) fail(`${name}/${rm}: model sheet does not scroll with the mouse wheel`); } }
+        const saveVisible = await page.evaluate(() => { const b = document.querySelector("[role=dialog] details[open] input"); if (!b) return false; const r = b.getBoundingClientRect(), body = document.querySelector(".sx-body").getBoundingClientRect(); return r.top >= body.top - 1 && r.bottom <= body.bottom + 1; });
+        if (!saveVisible) fail(`${name}/${rm}: opening Limits did not bring its first field into view`);
+        if (rm === "no-preference") await page.screenshot({ path: `${OUT}${name}-model-limits.png` });
+        await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+      }
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      // chips row: the mouse wheel scrolls it sideways when it overflows
+      if (!mobile) {
+        await page.setViewportSize({ width: 900, height: vp.height });
+        await page.goto(BASE + "/connectors", { waitUntil: "networkidle" });
+        const ch = page.locator(".xchips:not(.wrap)").first(); if (!(await ch.count())) { await page.setViewportSize(vp); } else { const over = await ch.evaluate((e) => e.scrollWidth > e.clientWidth);
+        if (over) { await ch.hover(); await page.mouse.wheel(0, 300); await page.waitForTimeout(250); if ((await ch.evaluate((e) => e.scrollLeft)) <= 0) fail(`${name}: chips overflow but the wheel does not scroll them`); if (!(await ch.evaluate((e) => e.hasAttribute("data-more-start")))) fail(`${name}: scrolled chips show no start fade`); } }
+        await page.setViewportSize(vp);
+      }
+      // activity: bounded summary, list on demand
+      await page.goto(BASE + "/settings/activity", { waitUntil: "networkidle" });
+      if ((await page.locator(".xkind").count()) !== 5) fail(`${name}: activity kinds missing`);
+      if (await page.locator(".xev li").count()) fail(`${name}: the endless event chain is back`);
+      await page.click(".xkind:has-text('Runs')").catch(() => fail(`${name}: runs tile not clickable`)); await page.waitForTimeout(450);
+      if (await page.locator("[role=dialog]").isVisible()) { await page.screenshot({ path: `${OUT}${name}-activity-runs.png` }); await dialogScrolls(page, `${name} activity runs`); await page.keyboard.press("Escape"); await page.waitForTimeout(400); } else fail(`${name}: runs sheet did not open`);
       // PWA
       const mf = await page.evaluate(async () => { const l = document.querySelector("link[rel=manifest]"); if (!l) return null; return fetch(l.href).then((r) => r.json()); });
       if (!mf) fail("no <link rel=manifest>"); else { if (mf.display !== "standalone") fail("manifest.display != standalone"); for (const i of mf.icons ?? []) { const r = await fetch(BASE + i.src); if (!r.ok) fail("icon missing " + i.src); } if (!(mf.icons ?? []).some((i) => i.purpose === "maskable")) fail("manifest has no maskable icon"); }

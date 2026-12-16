@@ -19,3 +19,13 @@ Conversations (`/api/conversations`, `/{cid}`, `/{cid}/messages`, `/{cid}/regene
 
 ## Change process
 See `.agents/skills/api-contract-sync`. Never edit `schema.d.ts` or the snapshot by hand.
+
+## MCP registry search (changed)
+`GET /api/mcp/registry-search?q=` returns `RegistrySearch { state: ready|loading|unavailable, detail, total, items[] }`, where each item carries a ready-to-use `launch` (transport, command, args, url, env names). It searches a back-end snapshot of the official registry (refreshed hourly), so it is fast and never fails with a bare 5xx: when the registry is unreachable `state`/`detail` say so (e.g. `HTTP 503`). With `q` shorter than 2 characters it only reports the state (and warms the snapshot). All content is untrusted third-party metadata.
+
+## Voice and registry additions (2026-12-16)
+- `GET /api/stt/status` → `SttStatus { deepgram, whisper }`, each `{ ready, detail }`.
+- `PUT /api/config/stt` accepts `provider: deepgram | whisper`.
+- WebSocket `/ws/stt?ticket=&provider=&model=&lang=`: the three optional parameters are per-device overrides, validated server-side. Whisper sends `{"type":"status","state":"loading"|"ready"}` before partial/final messages; the client sends audio only after `ready`.
+- `RegistryServer` gained `icon`, `publisher`, `updated`. `registry-search?q=` with an empty `q` returns the newest items (browse); one character returns none.
+- `McpCatalog` gained `popular: string[]` (catalog ids).

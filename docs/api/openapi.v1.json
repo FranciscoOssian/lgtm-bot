@@ -398,6 +398,19 @@
             ],
             "title": "Pinned"
           },
+          "purpose": {
+            "anyOf": [
+              {
+                "const": "task",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'task' creates a throw-away draft chat that can only create/edit tasks",
+            "title": "Purpose"
+          },
           "title": {
             "anyOf": [
               {
@@ -432,11 +445,12 @@
             "type": "string"
           },
           "kind": {
-            "description": "main = the single continuous thread; chat = a channel; task = a scheduled run's trace",
+            "description": "main = the single continuous thread; chat = a channel; task = a scheduled run's trace; draft = a throw-away chat that only creates or edits tasks (hidden from lists, deleted when closed)",
             "enum": [
               "main",
               "chat",
-              "task"
+              "task",
+              "draft"
             ],
             "title": "Kind",
             "type": "string"
@@ -504,11 +518,12 @@
             "type": "string"
           },
           "kind": {
-            "description": "main = the single continuous thread; chat = a channel; task = a scheduled run's trace",
+            "description": "main = the single continuous thread; chat = a channel; task = a scheduled run's trace; draft = a throw-away chat that only creates or edits tasks (hidden from lists, deleted when closed)",
             "enum": [
               "main",
               "chat",
-              "task"
+              "task",
+              "draft"
             ],
             "title": "Kind",
             "type": "string"
@@ -885,6 +900,15 @@
           "note": {
             "title": "Note",
             "type": "string"
+          },
+          "popular": {
+            "default": [],
+            "description": "Entry ids to feature first, in order",
+            "items": {
+              "type": "string"
+            },
+            "title": "Popular",
+            "type": "array"
           }
         },
         "required": [
@@ -1433,6 +1457,30 @@
             "default": 0,
             "title": "Output",
             "type": "integer"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set on the last message of a run that ended without a final answer: max_iterations, timeout, token_budget, cancelled, error, or no_reply (finished with no text)",
+            "title": "Stop"
+          },
+          "stop_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The provider or internal error message, when stop is error",
+            "title": "Stop Detail"
           }
         },
         "title": "MessageUsage",
@@ -1987,20 +2035,18 @@
         "title": "Reembedded",
         "type": "object"
       },
-      "RegistryPackage": {
+      "RegistryLaunch": {
+        "description": "How this app can run a registry server (remote URL, or an npm / PyPI package through npx / uvx).",
         "properties": {
-          "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
+          "args": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
           },
-          "registry": {
+          "command": {
             "anyOf": [
               {
                 "type": "string"
@@ -2009,19 +2055,96 @@
                 "type": "null"
               }
             ],
-            "title": "Registry"
+            "title": "Command"
+          },
+          "env": {
+            "default": [],
+            "description": "Names of environment variables / HTTP headers the server declares",
+            "items": {
+              "type": "string"
+            },
+            "title": "Env",
+            "type": "array"
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           }
         },
-        "title": "RegistryPackage",
+        "required": [
+          "transport"
+        ],
+        "title": "RegistryLaunch",
+        "type": "object"
+      },
+      "RegistrySearch": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it is unavailable (e.g. 'HTTP 503'), or that the snapshot is stale",
+            "title": "Detail"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryServer"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "state": {
+            "description": "ready = snapshot available; loading = first download in progress; unavailable = registry unreachable and no snapshot",
+            "enum": [
+              "ready",
+              "loading",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "description": "Runnable servers in the snapshot",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "total",
+          "items"
+        ],
+        "title": "RegistrySearch",
         "type": "object"
       },
       "RegistryServer": {
+        "description": "UNTRUSTED third-party metadata from the official MCP Registry.",
         "properties": {
           "description": {
             "title": "Description",
             "type": "string"
           },
-          "name": {
+          "icon": {
             "anyOf": [
               {
                 "type": "string"
@@ -2030,28 +2153,21 @@
                 "type": "null"
               }
             ],
-            "title": "Name"
+            "description": "https icon URL declared by the publisher (untrusted)",
+            "title": "Icon"
           },
-          "packages": {
-            "items": {
-              "$ref": "#/components/schemas/RegistryPackage"
-            },
-            "title": "Packages",
-            "type": "array"
+          "launch": {
+            "$ref": "#/components/schemas/RegistryLaunch"
           },
-          "remotes": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "Remotes",
-            "type": "array"
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "publisher": {
+            "default": "",
+            "description": "Namespace as claimed in the name, e.g. 'microsoft.com' or 'github.com/acme'. Not verified by this app",
+            "title": "Publisher",
+            "type": "string"
           },
           "repository": {
             "anyOf": [
@@ -2063,6 +2179,29 @@
               }
             ],
             "title": "Repository"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the registry last updated this entry (ISO)",
+            "title": "Updated"
           },
           "version": {
             "anyOf": [
@@ -2079,10 +2218,7 @@
         "required": [
           "name",
           "description",
-          "version",
-          "remotes",
-          "packages",
-          "repository"
+          "launch"
         ],
         "title": "RegistryServer",
         "type": "object"
@@ -2452,6 +2588,10 @@
           },
           "provider": {
             "default": "deepgram",
+            "enum": [
+              "deepgram",
+              "whisper"
+            ],
             "title": "Provider",
             "type": "string"
           }
@@ -2478,11 +2618,51 @@
           },
           "provider": {
             "default": "deepgram",
+            "enum": [
+              "deepgram",
+              "whisper"
+            ],
             "title": "Provider",
             "type": "string"
           }
         },
         "title": "SttConfigOut",
+        "type": "object"
+      },
+      "SttEngineStatus": {
+        "properties": {
+          "detail": {
+            "default": "",
+            "description": "Short reason when not ready (e.g. 'no API key', 'faster-whisper is not installed')",
+            "title": "Detail",
+            "type": "string"
+          },
+          "ready": {
+            "description": "True when this engine can be used right now",
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready"
+        ],
+        "title": "SttEngineStatus",
+        "type": "object"
+      },
+      "SttStatus": {
+        "properties": {
+          "deepgram": {
+            "$ref": "#/components/schemas/SttEngineStatus"
+          },
+          "whisper": {
+            "$ref": "#/components/schemas/SttEngineStatus"
+          }
+        },
+        "required": [
+          "deepgram",
+          "whisper"
+        ],
+        "title": "SttStatus",
         "type": "object"
       },
       "SttTicket": {
@@ -4173,6 +4353,26 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only events from the last N days",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 365,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only events from the last N days",
+              "title": "Days"
+            }
           }
         ],
         "responses": {
@@ -4399,16 +4599,16 @@
     },
     "/api/mcp/registry-search": {
       "get": {
-        "description": "Discoverable & UNTRUSTED: queries the official MCP registry server-side. Nothing here is auto-connected.",
+        "description": "Search a local snapshot of the official MCP Registry (refreshed hourly in the background). UNTRUSTED: nothing here is auto-connected.\nWith q shorter than 2 characters it only reports the snapshot state (used to warm it).",
         "operationId": "registry_search_api_mcp_registry_search_get",
         "parameters": [
           {
             "in": "query",
             "name": "q",
-            "required": true,
+            "required": false,
             "schema": {
+              "default": "",
               "maxLength": 60,
-              "minLength": 2,
               "title": "Q",
               "type": "string"
             }
@@ -4419,11 +4619,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RegistryServer"
-                  },
-                  "title": "Response Registry Search Api Mcp Registry Search Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/RegistrySearch"
                 }
               }
             },
@@ -5675,6 +5871,29 @@
           }
         ],
         "summary": "Replayable event stream of a run (SSE)"
+      }
+    },
+    "/api/stt/status": {
+      "get": {
+        "operationId": "stt_status_api_stt_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SttStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Which server-side speech engines can be used right now"
       }
     },
     "/api/stt/ticket": {
