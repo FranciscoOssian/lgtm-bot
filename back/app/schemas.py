@@ -323,54 +323,74 @@ class NotificationOut(BaseModel):
 
 
 # ----------------------------------------------------------------- MCP connectors
-class CatalogEntry(BaseModel):
+class RegistryPublisher(BaseModel):
+    name: str
+    url: str | None = None
+
+
+class RegistryConnect(BaseModel):
+    transport: Literal["http", "sse", "stdio"]
+    url: str | None = None
+    url_template: str | None = Field(None, description="Regex the user's own URL must match, when the server has no fixed URL")
+    auth: Literal["none", "oauth", "api_key"]
+    oauth_registration: Literal["dynamic", "client_required"] | None = None
+    headers: list[str] = Field([], description="HTTP headers the user fills in (api_key)")
+    setup: str | None = Field(None, description="One paragraph to read before connecting")
+    made_for: str | None = Field(None, description="'claude' = endpoint built for another client; it may refuse this app")
+    command: str | None = None
+    args: list[str] = []
+
+
+class RegistryLinks(BaseModel):
+    docs: str | None = None
+    support: str | None = None
+    privacy: str | None = None
+
+
+class RegistryEntry(BaseModel):
+    """UNTRUSTED third-party metadata from the connector registry file (docs/registry.md). Show as plain text only."""
     id: str
     name: str
+    tagline: str
+    description: str
+    icon: str | None = None
+    publisher: RegistryPublisher
+    official: bool = Field(description="Run by the company that makes the product, on its own domain")
+    verified: str | None = None
     category: str
-    description: str
-    transport: Literal["stdio", "http"]
-    command: str | None = None
-    args: list[str] = []
-    url: str | None = None
-    env: list[str] = Field([], description="Names of environment variables / headers the user must provide")
-    auth: Literal["none", "api_key", "oauth", "oauth_client"]
-    verified: bool = Field(description="False = the connection command was not tested by the maintainers")
-    installed: str | None = Field(None, description="Status of the installed server, if any")
+    tools: list[str]
+    links: RegistryLinks
+    connect: RegistryConnect
+    installed: str | None = Field(None, description="Status of the installed server made from this entry, if any")
 
 
-class McpCatalog(BaseModel):
-    note: str
-    popular: list[str] = Field([], description="Entry ids to feature first, in order")
-    entries: list[CatalogEntry]
+class RegistryCategory(BaseModel):
+    id: str
+    label: str
+    count: int
 
 
-class RegistryLaunch(BaseModel):
-    """How this app can run a registry server (remote URL, or an npm / PyPI package through npx / uvx)."""
-    transport: Literal["stdio", "http"]
-    command: str | None = None
-    args: list[str] = []
-    url: str | None = None
-    env: list[str] = Field([], description="Names of environment variables / HTTP headers the server declares")
+class RegistryList(BaseModel):
+    state: Literal["ready", "loading", "unavailable", "unset"] = Field(description="unset = no registry URL configured")
+    detail: str | None = Field(None, description="Why the last download failed (the list shown, if any, is the previous one)")
+    total: int = Field(description="Entries matching the query/category (before the limit)")
+    categories: list[RegistryCategory]
+    popular: list[RegistryEntry] = Field([], description="Featured entries, only when browsing without a query")
+    items: list[RegistryEntry]
 
 
-class RegistryServer(BaseModel):
-    """UNTRUSTED third-party metadata from the official MCP Registry."""
-    name: str
-    title: str | None = None
-    description: str
-    version: str | None = None
-    repository: str | None = None
-    icon: str | None = Field(None, description="https icon URL declared by the publisher (untrusted)")
-    publisher: str = Field("", description="Namespace as claimed in the name, e.g. 'microsoft.com' or 'github.com/acme'. Not verified by this app")
-    updated: str | None = Field(None, description="When the registry last updated this entry (ISO)")
-    launch: RegistryLaunch
+class RegistryConfig(BaseModel):
+    url: str | None = Field(None, description="The URL in use")
+    source: Literal["ui", "env"] | None = Field(None, description="Where the URL comes from: saved in the app, or REGISTRY_URL")
+    env_url: str | None = Field(None, description="REGISTRY_URL, if set")
+    state: Literal["ready", "loading", "unavailable", "unset"]
+    detail: str | None = None
+    entries: int
+    updated_at: str | None = Field(None, description="When the list in use was downloaded (ISO)")
 
 
-class RegistrySearch(BaseModel):
-    state: Literal["ready", "loading", "unavailable"] = Field(description="ready = snapshot available; loading = first download in progress; unavailable = registry unreachable and no snapshot")
-    detail: str | None = Field(None, description="Why it is unavailable (e.g. 'HTTP 503'), or that the snapshot is stale")
-    total: int = Field(description="Runnable servers in the snapshot")
-    items: list[RegistryServer]
+class RegistryConfigIn(BaseModel):
+    url: str | None = Field(None, max_length=400, description="https URL of a registry file; empty/null = go back to REGISTRY_URL")
 
 
 class McpToolInfo(BaseModel):
@@ -395,6 +415,25 @@ class McpServerOut(BaseModel):
     tools: list[McpToolInfo]
     tool_policy: dict[str, Literal["allow", "ask", "deny"]]
     catalog_id: str | None
+    signin: Literal["none", "signed_in", "needed"] = Field("none", description="none = no sign-in; needed = sign in (again) before connecting")
+    signin_client: Literal["dynamic", "manual"] | None = Field(None, description="How this app is registered with the service")
+
+
+class OAuthStartIn(BaseModel):
+    redirect_uri: str = Field(max_length=300, description="<this app's origin>/oauth/callback; the origin must be one of FRONTEND_ORIGINS")
+    client_id: str | None = Field(None, max_length=300, description="Your own OAuth client, for services without dynamic registration")
+    client_secret: str | None = Field(None, max_length=500)
+    scope: str | None = Field(None, max_length=500)
+
+
+class OAuthStartOut(BaseModel):
+    url: str = Field(description="Send the browser here to sign in")
+
+
+class OAuthFinishIn(BaseModel):
+    state: str = Field(max_length=200)
+    code: str | None = Field(None, max_length=4000)
+    error: str | None = Field(None, max_length=200, description="What the service sent back instead of a code (e.g. access_denied)")
 
 
 # ----------------------------------------------------------------- home / inbox / files

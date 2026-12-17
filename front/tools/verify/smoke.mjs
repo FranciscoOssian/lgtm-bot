@@ -100,12 +100,12 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
       if (!hit) fail(`${name}: send button is covered by another element`);
       void dark0;
-      // connectors: search -> community result -> sheet (inside viewport, Esc closes) -> connect -> row -> remove
+      // connectors: search -> registry card -> sheet (inside viewport, Esc closes); sign-in entry shows the lock, not Connect; registry source sheet
       await page.goto(BASE + "/connectors", { waitUntil: "networkidle" });
       await page.fill("input[role=searchbox]", "git");
-      await page.waitForSelector(".xrow:has-text('git-tools') .xhit", { timeout: 4000 }).catch(() => fail(`${name}: connectors search shows no community result`));
+      await page.waitForSelector("button[aria-label='Add Git Tools']", { timeout: 4000 }).catch(() => fail(`${name}: connectors search shows no result`));
       await page.screenshot({ path: `${OUT}${name}-connectors-search.png` });
-      await page.click(".xrow:has-text('git-tools') .xhit").catch(() => {});
+      await page.click("button[aria-label='Add Git Tools']").catch(() => {});
       const dlg = page.locator("[role=dialog]"); await page.waitForTimeout(450);
       if (!(await dlg.isVisible())) fail(`${name}: connect sheet did not open`);
       else {
@@ -115,6 +115,27 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         await page.keyboard.press("Escape"); await page.waitForTimeout(900);
         if (await dlg.count()) fail(`${name}: Escape does not close the sheet`);
       }
+      await page.fill("input[role=searchbox]", ""); await page.waitForTimeout(400);
+      await page.click("button[aria-label='Add Google Drive']").catch(() => fail(`${name}: Google Drive card missing from Popular`)); await page.waitForTimeout(500);
+      if (!(await page.locator("[role=dialog] input[type=password]").count())) fail(`${name}: a service that needs your own OAuth client does not ask for it`);
+      if (!(await page.locator("[role=dialog] .cx-seal").count())) fail(`${name}: official connector shows no seal`);
+      if ((await page.locator("[role=dialog] .cx-chip").count()) > 9) fail(`${name}: tool chips are not collapsed`);
+      await page.screenshot({ path: `${OUT}${name}-connectors-official.png` }); await dialogScrolls(page, `${name} official sheet`);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(700);
+      // sign-in: Notion -> the (fake) service -> /oauth/callback -> back to Connectors, connected
+      await page.click("button[aria-label='Add Notion']").catch(() => fail(`${name}: Notion card missing`)); await page.waitForTimeout(500);
+      await page.click("[role=dialog] button[type=submit]:has-text('Sign in')").catch(() => fail(`${name}: no Sign in button for an OAuth connector`));
+      await page.waitForURL("**/oauth/callback**", { timeout: 5000 }).catch(() => fail(`${name}: sign-in never reached the callback page`));
+      await page.waitForSelector("text=Connected", { timeout: 5000 }).catch(() => fail(`${name}: callback page never said Connected`));
+      await page.screenshot({ path: `${OUT}${name}-oauth-callback.png` });
+      await page.waitForURL("**/connectors", { timeout: 5000 }).catch(() => fail(`${name}: callback did not go back to Connectors`));
+      await page.waitForSelector(".xrow:has-text('Notion')", { timeout: 5000 }).catch(() => fail(`${name}: signed-in connector not in the list`));
+      await page.click(".xrow:has-text('Notion') .xhit").catch(() => {}); await page.waitForTimeout(450);
+      await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Notion')").catch(() => {}); await page.waitForTimeout(450);
+      await page.click("button[aria-label='Connector list source']").catch(() => fail(`${name}: no Registry button`)); await page.waitForTimeout(500);
+      if (!(await page.locator("[role=dialog] input[inputmode=url]").count())) fail(`${name}: registry sheet has no URL field`);
+      await page.screenshot({ path: `${OUT}${name}-connectors-registry.png` }); await dialogScrolls(page, `${name} registry sheet`);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(700);
       await page.fill("input[role=searchbox]", "");
       await page.click("button[aria-label='Add Web Fetch']"); await page.waitForTimeout(450);
       await page.click("[role=dialog] button[type=submit]");

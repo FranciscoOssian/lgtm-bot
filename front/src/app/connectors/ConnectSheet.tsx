@@ -1,79 +1,127 @@
 "use client";
+import { motion } from "motion/react";
 import { useState } from "react";
 import Icon from "@/components/Icons";
 import Segmented from "@/components/ui/Segmented";
 import Sheet from "@/components/ui/Sheet";
+import { ApiError } from "@/lib/api";
+import { callbackUrl } from "@/lib/oauth/signin";
 import { F } from "@/lib/ui";
-import { Cand, commandLine, emptyLaunch, parseEnv, slugify, Tile } from "./model";
+import { Cand, commandLine, emptyLaunch, host, parseEnv, slugify, Tile } from "./model";
 
-export type Submit = { slug: string; name: string; description: string; launch: Cand["launch"]; env: Record<string, string>; catalogId?: string };
+export type Submit = { slug: string; name: string; description: string; launch: Cand["launch"]; env: Record<string, string>; catalogId?: string;
+  /** Sign-in instead of a direct connect; client = your own OAuth client, for services without dynamic registration. */
+  oauth?: { client_id?: string; client_secret?: string } };
 
-const NOTE: Record<Cand["source"], { warn: boolean; text: (http: boolean) => string }> = {
-  catalog: { warn: false, text: () => "From our starting list. Check the source before you trust it." },
-  registry: { warn: true, text: (http) => (http ? "Community server, not reviewed. It will see whatever the agent sends it." : "Community server, not reviewed. It runs code from the internet on this machine, with your permissions.") },
-  custom: { warn: true, text: (http) => (http ? "It will see whatever the agent sends it. Only add servers you trust." : "A command runs on this machine with your permissions. Only add what you trust.") },
-};
+const TOOLS_SHOWN = 8;
 
-/** Add (and connect) something. One panel for all three origins; the only thing that differs is what has to be filled in. */
+/** Add (and connect) something. Registry entries show who makes them, what they can do and what they need; "Add your own" asks for a command or URL. */
 export default function ConnectSheet({ cand, taken, onClose, onSubmit }: { cand: Cand | null; taken: Set<string>; onClose: () => void; onSubmit: (s: Submit) => Promise<void> }) {
-  return <Sheet open={!!cand} onOpenChange={(o) => !o && onClose()} title={cand ? `Connect ${cand.name}` : "Connect"}>{cand && <Body key={cand.key} cand={cand} taken={taken} onSubmit={onSubmit} />}</Sheet>;
+  return <Sheet open={!!cand} onOpenChange={(o) => !o && onClose()} title={cand ? cand.name : "Connect"}>{cand && <Body key={cand.key} cand={cand} taken={taken} onSubmit={onSubmit} />}</Sheet>;
+}
+
+/** The registry's shapes: a seal = run by the company itself; a lock = needs a sign-in. */
+export function Seal({ size = 16 }: { size?: number }) {
+  return <span className="cx-seal" title="Official: run by the company that makes it" role="img" aria-label="Official"><Icon n="seal" size={size} /></span>;
 }
 
 function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSubmit: (s: Submit) => Promise<void> }) {
-  const custom = cand.source === "custom";
+  const custom = cand.source === "custom", e = cand.entry;
   const [name, setName] = useState(cand.name);
-  const [launch, setLaunch] = useState(cand.launch.command || cand.launch.url ? cand.launch : { ...emptyLaunch });
+  const [launch, setLaunch] = useState(cand.launch.command || cand.launch.url || cand.ownUrl ? cand.launch : { ...emptyLaunch });
   const [argv, setArgv] = useState(cand.arg?.value ?? "");
+  const [own, setOwn] = useState("");
   const [vals, setVals] = useState<Record<string, string>>({});
   const [envText, setEnvText] = useState("");
+  const [allTools, setAllTools] = useState(false);
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
+  const signin = e?.connect.auth === "oauth";
+  const [needClient, setNeedClient] = useState(e?.connect.oauth_registration === "client_required");
+  const [cid, setCid] = useState(""), [csec, setCsec] = useState(""), [copied, setCopied] = useState(false);
   const http = launch.transport === "http";
-  const needs = !custom ? cand.launch.env : [];
-  const required = cand.source === "catalog";     // registry servers declare optional variables too; only our own list requires them
-  const ready = custom ? !!name.trim() && (http ? launch.url.startsWith("http") : !!launch.command.trim()) : (!required || needs.every((k) => vals[k]?.trim())) && (!cand.arg || !!argv.trim());
-  const note = NOTE[cand.source];
+  const needs = custom ? [] : cand.launch.env;
+  const ownOk = !cand.ownUrl || (() => { try { return own.startsWith("https://") && new RegExp(cand.ownUrl!).test(own.trim()); } catch { return own.startsWith("https://"); } })();
+  const ready = !cand.block && (custom ? !!name.trim() && (http ? launch.url.startsWith("http") : !!launch.command.trim())
+    : needs.every((k) => vals[k]?.trim()) && (!cand.arg || !!argv.trim()) && ownOk && (!signin || !needClient || !!cid.trim()));
 
-  const go = async (e: React.FormEvent) => {
-    e.preventDefault(); if (!ready || busy) return;
+  const go = async (ev: React.FormEvent) => {
+    ev.preventDefault(); if (!ready || busy) return;
     setBusy(true); setErr(null);
     try {
       let l = launch;
-      if (cand.arg) l = { ...launch, args: [...launch.args.slice(0, -1), argv.trim()] };
+      if (cand.arg) l = { ...l, args: [...l.args.slice(0, -1), argv.trim()] };
+      if (cand.ownUrl) l = { ...l, url: own.trim() };
       const env = custom ? parseEnv(envText) : Object.fromEntries(needs.map((k) => [k, (vals[k] ?? "").trim()]).filter(([, v]) => v));
-      const slug = custom ? slugify(name, taken) : cand.slug;
-      await onSubmit({ slug, name: name.trim(), description: cand.blurb, launch: l, env, catalogId: cand.catalogId });
-    } catch (x) { setErr(x instanceof Error ? x.message : String(x)); setBusy(false); }
+      await onSubmit({ slug: custom ? slugify(name, taken) : cand.slug, name: name.trim(), description: cand.blurb, launch: l, env, catalogId: cand.catalogId,
+        oauth: signin ? { client_id: needClient ? cid.trim() : undefined, client_secret: needClient ? csec.trim() : undefined } : undefined });
+    } catch (x) {
+      if (x instanceof ApiError && x.code === "client_required") setNeedClient(true);
+      setErr(x instanceof Error ? x.message : String(x)); setBusy(false);
+    }
   };
+
+  const tools = e?.tools ?? [], shown = allTools ? tools : tools.slice(0, TOOLS_SHOWN);
+  const links = e ? ([["docs", "Docs"], ["support", "Support"], ["privacy", "Privacy"]] as const).filter(([k]) => e.links[k]) : [];
 
   return (
     <form onSubmit={go} className="stack" style={{ gap: 16 }}>
       <div className="cx-head">
-        <Tile name={name || "?"} icon={cand.icon ?? (custom ? "plug" : undefined)} src={cand.iconUrl} lg />
-        <div className="grow"><h3>{custom ? "Add your own" : cand.name}</h3>{!custom && <div className="cx-sub cx-clamp">{cand.blurb}</div>}{cand.meta && <div className="cx-sub clip">{cand.meta.publisher} · {cand.meta.hosted ? "Hosted by the publisher" : "Runs on this machine"}</div>}</div>
+        <span className="cx-tilewrap">
+          <Tile name={name || "?"} icon={cand.icon ?? (custom ? "plug" : undefined)} src={cand.iconUrl} lg />
+          {e?.official && <motion.span className="cx-tilebadge" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 22, delay: 0.15 }}><Seal size={18} /></motion.span>}
+        </span>
+        <div className="grow">
+          <h3>{custom ? "Add your own" : cand.name}</h3>
+          {e && <div className="cx-sub clip">{e.publisher.name}{e.official ? " · Official" : ""}</div>}
+          {!custom && <div className="cx-sub cx-clamp">{cand.blurb}</div>}
+        </div>
       </div>
 
+      {tools.length > 0 && (
+        <div className="cx-chips" aria-label={`${tools.length} tools`}>
+          {shown.map((t, i) => <motion.span key={t} className="cx-chip" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 12) * 0.025 }}>{t}</motion.span>)}
+          {tools.length > TOOLS_SHOWN && <button type="button" className="cx-chip more" onClick={() => setAllTools(!allTools)}>{allTools ? "Less" : `+${tools.length - TOOLS_SHOWN}`}</button>}
+        </div>
+      )}
+
       {custom && <>
-        <F label="Name"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="My server" /></F>
+        <F label="Name"><input autoFocus value={name} onChange={(ev) => setName(ev.target.value)} placeholder="My server" /></F>
         <Segmented label="Type" fill value={launch.transport} onChange={(t) => setLaunch({ ...launch, transport: t })} options={[{ value: "stdio", label: "Command" }, { value: "http", label: "URL" }]} />
-        {http ? <F label="URL"><input inputMode="url" value={launch.url} onChange={(e) => setLaunch({ ...launch, url: e.target.value })} placeholder="https://…/mcp" /></F>
-          : <><F label="Command"><input value={launch.command} onChange={(e) => setLaunch({ ...launch, command: e.target.value })} placeholder="npx" autoCapitalize="none" autoCorrect="off" /></F>
-            <F label="Arguments"><input value={launch.args.join(" ")} onChange={(e) => setLaunch({ ...launch, args: e.target.value.split(" ").filter(Boolean) })} placeholder="-y some-mcp-server" autoCapitalize="none" autoCorrect="off" /></F></>}
-        <F label={http ? "Headers (Name=value per line)" : "Environment (KEY=value per line)"}><textarea rows={3} value={envText} onChange={(e) => setEnvText(e.target.value)} autoCapitalize="none" autoCorrect="off" /></F>
+        {http ? <F label="URL"><input inputMode="url" value={launch.url} onChange={(ev) => setLaunch({ ...launch, url: ev.target.value })} placeholder="https://…/mcp" /></F>
+          : <><F label="Command"><input value={launch.command} onChange={(ev) => setLaunch({ ...launch, command: ev.target.value })} placeholder="npx" autoCapitalize="none" autoCorrect="off" /></F>
+            <F label="Arguments"><input value={launch.args.join(" ")} onChange={(ev) => setLaunch({ ...launch, args: ev.target.value.split(" ").filter(Boolean) })} placeholder="-y some-mcp-server" autoCapitalize="none" autoCorrect="off" /></F></>}
+        <F label={http ? "Headers (Name=value per line)" : "Environment (KEY=value per line)"}><textarea rows={3} value={envText} onChange={(ev) => setEnvText(ev.target.value)} autoCapitalize="none" autoCorrect="off" /></F>
       </>}
 
-      {cand.arg && <F label={cand.arg.label} hint={cand.arg.hint}><input value={argv} onChange={(e) => setArgv(e.target.value)} autoCapitalize="none" autoCorrect="off" /></F>}
-      {needs.map((k) => <F key={k} label={k}><input type="password" autoComplete="off" placeholder={k === "Authorization" ? "Bearer your-token" : undefined} value={vals[k] ?? ""} onChange={(e) => setVals({ ...vals, [k]: e.target.value })} /></F>)}
+      {!cand.block && <>
+        {cand.ownUrl && <F label="Your server URL" hint={`Your account's own address at ${e?.publisher.name || "the vendor"} (see Docs).`}><input inputMode="url" value={own} onChange={(ev) => setOwn(ev.target.value)} placeholder="https://…" autoCapitalize="none" autoCorrect="off" /></F>}
+        {cand.arg && <F label={cand.arg.label} hint={cand.arg.hint}><input value={argv} onChange={(ev) => setArgv(ev.target.value)} autoCapitalize="none" autoCorrect="off" /></F>}
+        {needs.map((k) => <F key={k} label={k}><input type="password" autoComplete="off" placeholder={k === "Authorization" ? "Bearer your-token" : undefined} value={vals[k] ?? ""} onChange={(ev) => setVals({ ...vals, [k]: ev.target.value })} /></F>)}
+      </>}
 
-      <div className={"cx-note" + (note.warn ? " warn" : "")}><Icon n={note.warn ? "alert" : "pkg"} size={16} /><span>{note.text(http)}</span></div>
+      {signin && needClient && !cand.block && <>
+        <div className="cx-note"><Icon n="key" size={16} /><span>{e?.publisher.name || "This service"} doesn&apos;t let apps register themselves. Create an OAuth client there (type: web application), add this address as an allowed redirect URI, then paste its ID and secret.</span></div>
+        <div className="cx-copy"><code>{callbackUrl()}</code><button type="button" className="btn sm" onClick={() => { navigator.clipboard?.writeText(callbackUrl()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); }}>{copied ? <><Icon n="check" size={14} /> Copied</> : <><Icon n="copy" size={14} /> Copy</>}</button></div>
+        <F label="Client ID"><input value={cid} onChange={(ev) => setCid(ev.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></F>
+        <F label="Client secret"><input type="password" autoComplete="off" value={csec} onChange={(ev) => setCsec(ev.target.value)} /></F>
+      </>}
+      {e?.connect.setup && !(signin && needClient) && <div className="cx-note"><Icon n="key" size={16} /><span>{e.connect.setup}</span></div>}
+      {e?.connect.made_for && <div className="cx-note warn"><Icon n="alert" size={16} /><span>This address was built for {e.connect.made_for === "claude" ? "Claude" : e.connect.made_for}. It may refuse other apps.</span></div>}
+      {custom && <div className="cx-note warn"><Icon n="alert" size={16} /><span>{http ? "It will see whatever the agent sends it. Only add servers you trust." : "A command runs on this machine with your permissions. Only add what you trust."}</span></div>}
+      {e && !e.official && !e.connect.made_for && <div className="cx-note"><Icon n="cloud" size={16} /><span>Run by {host(e.connect.url) || "a third party"}, not by {e.publisher.name || "the vendor"} itself. It sees what the agent sends it.</span></div>}
 
-      {!custom && <details className="cx-details"><summary>Details</summary>
-        <div className="small muted">{http ? "Connects to" : "Runs"}</div><code>{commandLine(cand.arg ? { ...launch, args: [...launch.args.slice(0, -1), argv] } : launch)}</code>
-        {cand.repo && <div className="small muted" style={{ marginTop: 8 }}>Source: {cand.repo.startsWith("https://") ? <a href={cand.repo} target="_blank" rel="noopener noreferrer">{cand.repo.replace("https://", "")}</a> : cand.repo}</div>}
+      {(links.length > 0 || !custom) && <details className="cx-details"><summary>About</summary>
+        {e?.description && e.description !== cand.blurb && <p className="small" style={{ margin: "0 0 10px" }}>{e.description}</p>}
+        {!custom && <><div className="small muted">{http ? "Connects to" : "Runs"}</div><code>{cand.ownUrl && !own ? "your own URL" : commandLine(cand.ownUrl ? { ...launch, url: own } : cand.arg ? { ...launch, args: [...launch.args.slice(0, -1), argv] } : launch)}</code></>}
+        {links.length > 0 && <div className="cx-links">{links.map(([k, label]) => <a key={k} href={e!.links[k]!} target="_blank" rel="noopener noreferrer">{label}<Icon n="out" size={13} /></a>)}</div>}
       </details>}
 
       {err && <div className="banner" role="alert">{err}</div>}
-      <button className="btn primary wide" type="submit" disabled={!ready || busy}>{busy ? <><Icon n="spin" size={16} spin /> Connecting…</> : "Connect"}</button>
-      {busy && <div className="cx-sub center" aria-live="polite">The first run can take a minute while packages download.</div>}
+      {cand.block
+        ? <div className="cx-blocked" role="note"><Icon n="lock" size={18} /><span>{cand.block}</span></div>
+        : <button className="btn primary wide" type="submit" disabled={!ready || busy}>{busy ? <><Icon n="spin" size={16} spin /> {signin ? "Opening sign-in…" : "Connecting…"}</> : signin ? <><Icon n="lock" size={16} /> Sign in with {e?.publisher.name || cand.name}</> : "Connect"}</button>}
+      {busy && !signin && <div className="cx-sub center" aria-live="polite">The first run can take a minute while packages download.</div>}
+      {signin && !busy && <div className="cx-sub center">You&apos;ll sign in on {e?.publisher.name || "the service"}&apos;s own page and come back here.</div>}
     </form>
   );
 }

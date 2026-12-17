@@ -1,27 +1,25 @@
 import asyncio
-import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
-from ..core import get_setting
+from ..core import get_setting, put_setting
 from ..db import get_session
 from ..memory import reembed_all, save_memory, search_memory
 from ..models import Conversation, Event, McpServer, Memory, Notification, Task, TaskRun, Usage
 from ..scheduler import compute_next, run_task
-from ..schemas import (BriefState, CatalogEntry, EventOut, HomeOut, McpCatalog, McpServerOut, MemoryOut, NotificationOut, Ok, PendingApproval, Reembedded,
-                       RegistrySearch, SttStatus, SttTicket, Started, TaskOut, TaskRunOut, TtsIn, TtsStatus, TtsVoices, UsageSummary)
-from .. import registry, stt, tts
+from ..schemas import (BriefState, EventOut, HomeOut, McpServerOut, MemoryOut, NotificationOut, Ok, PendingApproval, Reembedded,
+                       OAuthFinishIn, OAuthStartIn, OAuthStartOut, RegistryConfig, RegistryConfigIn, RegistryList, SttStatus, SttTicket, Started, TaskOut, TaskRunOut, TtsIn, TtsStatus, TtsVoices, UsageSummary)
+from .. import oauth, registry, stt, tts
+import httpx
 from fastapi.responses import Response
 from ..security import encrypt_json, mint_ticket
 from ..tools import mcp_client
 
 r = APIRouter()
-CATALOG = json.loads((Path(__file__).parent.parent / "tools" / "catalog.json").read_text("utf-8"))
 
 
 # ------------------------------------------------------------ memory
@@ -234,32 +232,72 @@ class McpIn(BaseModel):
     catalog_id: str | None = None
 
 
-def mcp_out(m: McpServer) -> dict:
+def mcp_out(m: McpServer, sign: dict | None = None) -> dict:
     from ..security import decrypt_json
     return {"id": m.id, "slug": m.slug, "name": m.name, "description": m.description, "transport": m.transport, "command": m.command, "args": m.args, "url": m.url,
             "env_keys": list(decrypt_json(m.env_enc).keys()), "enabled": m.enabled, "status": m.status, "last_error": m.last_error,
-            "tools": [{"name": t["name"], "description": t["description"], "readonly": t.get("readonly", False)} for t in m.tools_cache], "tool_policy": m.tool_policy, "catalog_id": m.catalog_id}
+            "tools": [{"name": t["name"], "description": t["description"], "readonly": t.get("readonly", False)} for t in m.tools_cache], "tool_policy": m.tool_policy, "catalog_id": m.catalog_id,
+            "signin": "none" if not sign else "signed_in" if sign["signed_in"] else "needed", "signin_client": (sign or {}).get("client")}
 
 
-@r.get("/mcp/catalog", response_model=McpCatalog)
-async def mcp_catalog(s: AsyncSession = Depends(get_session)):
-    installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars() if m.catalog_id}
-    return {"note": CATALOG["note"], "popular": CATALOG.get("popular", []), "entries": [{**e, "installed": installed.get(e["id"])} for e in CATALOG["entries"]]}
+async def mcp_outs(ms: list[McpServer]) -> list[dict]:
+    st = await oauth.status([m.id for m in ms])
+    return [mcp_out(m, st.get(m.id)) for m in ms]
 
 
-@r.get("/mcp/registry-search", response_model=RegistrySearch)
-async def registry_search(q: str = Query("", max_length=60)):
-    """Search a local snapshot of the official MCP Registry (refreshed hourly in the background). UNTRUSTED: nothing here is auto-connected.
-    With q shorter than 2 characters it only reports the snapshot state (used to warm it)."""
-    registry.cache.kick()
+async def mcp_out1(m: McpServer) -> dict:
+    return (await mcp_outs([m]))[0]
+
+
+@r.get("/mcp/registry", response_model=RegistryList)
+async def mcp_registry(q: str = Query("", max_length=60), category: str | None = Query(None, max_length=30), limit: int = Query(60, ge=1, le=200),
+                       s: AsyncSession = Depends(get_session)):
+    """Browse or search the connector registry (docs/registry.md). UNTRUSTED text: nothing here is connected without a click."""
     c = registry.cache
-    detail = c.error and (c.error + ("; showing the last snapshot" if c.items else ""))
-    return {"state": c.state, "detail": detail or None, "total": len(c.items), "items": c.search(q)}
+    c.kick()
+    installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars() if m.catalog_id}
+    mark = lambda e: {**e, "installed": installed.get(e["id"])}  # noqa: E731
+    items, total = c.search(q, category, limit)
+    counts: dict[str, int] = {}
+    for e in c.items:
+        counts[e["category"]] = counts.get(e["category"], 0) + 1
+    browsing = len(q.strip()) < 2 and not category
+    return {"state": c.state, "detail": c.error, "total": total,
+            "categories": [{"id": k, "label": v, "count": counts[k]} for k, v in c.categories.items() if counts.get(k)],
+            "popular": [mark(c.by_id[i]) for i in c.popular] if browsing else [], "items": [mark(e) for e in items]}
+
+
+def registry_config() -> dict:
+    c = registry.cache
+    return {"url": c.url, "source": c.url_from, "env_url": c.env_url, "state": c.state, "detail": c.error, "entries": len(c.items),
+            "updated_at": datetime.fromtimestamp(c.updated_at, timezone.utc).isoformat() if c.updated_at else None}
+
+
+@r.get("/config/registry", response_model=RegistryConfig)
+async def get_registry_config():
+    return registry_config()
+
+
+@r.put("/config/registry", response_model=RegistryConfig)
+async def put_registry_config(b: RegistryConfigIn, s: AsyncSession = Depends(get_session)):
+    """Use another registry URL without restarting: it is downloaded now and only saved when it is a valid registry file."""
+    url = (b.url or "").strip() or None
+    c = registry.cache
+    if url:
+        if not url.startswith("https://"):
+            raise HTTPException(422, "The registry URL must start with https://")
+        if not await c.refresh(url):
+            raise HTTPException(422, f"Couldn't use that file: {c.error}")
+    c.ui_url = url
+    await put_setting(s, "registry", {"url": url})
+    if not url:
+        c.kick(force=True)   # back to REGISTRY_URL
+    return registry_config()
 
 
 @r.get("/mcp/servers", response_model=list[McpServerOut])
 async def mcp_servers(s: AsyncSession = Depends(get_session)):
-    return [mcp_out(m) for m in (await s.execute(select(McpServer).order_by(McpServer.created_at))).scalars()]
+    return await mcp_outs(list((await s.execute(select(McpServer).order_by(McpServer.created_at))).scalars()))
 
 
 @r.post("/mcp/servers", response_model=McpServerOut)
@@ -274,7 +312,7 @@ async def mcp_create(b: McpIn, s: AsyncSession = Depends(get_session)):
                   env_enc=encrypt_json(b.env), catalog_id=b.catalog_id)
     s.add(m)
     await s.commit()
-    return mcp_out(m)
+    return await mcp_out1(m)
 
 
 class McpPatch(BaseModel):
@@ -299,7 +337,7 @@ async def mcp_patch(mid: str, b: McpPatch, s: AsyncSession = Depends(get_session
     if "args" in d:
         m.args = d["args"]
     await s.commit()
-    return mcp_out(m)
+    return await mcp_out1(m)
 
 
 @r.post("/mcp/servers/{mid}/connect", response_model=McpServerOut)
@@ -307,17 +345,14 @@ async def mcp_connect(mid: str, s: AsyncSession = Depends(get_session)):
     m = await s.get(McpServer, mid)
     if not m:
         raise HTTPException(404)
-    entry = next((e for e in CATALOG["entries"] if e["id"] == m.catalog_id), None)
-    if entry and entry["auth"] == "oauth":
-        raise HTTPException(400, "This server requires OAuth, which this build does not implement.")
-    snap = {"transport": m.transport, "command": m.command, "args": m.args, "url": m.url, "env_enc": m.env_enc}
+    snap = {"id": m.id, "transport": m.transport, "command": m.command, "args": m.args, "url": m.url, "env_enc": m.env_enc}
     try:
         tools = await mcp_client.list_tools(snap)
         m.tools_cache, m.status, m.enabled, m.last_error = tools, "connected", True, None
     except BaseException as e:  # includes ExceptionGroup from anyio task groups
         m.status, m.enabled, m.last_error = "error", False, mcp_client.root_cause(e)
     await s.commit()
-    return mcp_out(m)
+    return await mcp_out1(m)
 
 
 @r.post("/mcp/servers/{mid}/disconnect", response_model=McpServerOut)
@@ -327,7 +362,7 @@ async def mcp_disconnect(mid: str, s: AsyncSession = Depends(get_session)):
         raise HTTPException(404)
     m.status, m.enabled = "disconnected", False
     await s.commit()
-    return mcp_out(m)
+    return await mcp_out1(m)
 
 
 @r.delete("/mcp/servers/{mid}", response_model=Ok)
@@ -336,7 +371,45 @@ async def mcp_delete(mid: str, s: AsyncSession = Depends(get_session)):
     if m:
         await s.delete(m)
         await s.commit()
+    await oauth.forget(mid)
     return {"ok": True}
+
+
+# ------------------------------------------------------------ sign-in (OAuth) for remote MCP servers
+def _oauth_http(e: oauth.OAuthError) -> HTTPException:
+    return HTTPException(409 if e.code == "client_required" else 400, {"code": e.code, "message": str(e)})
+
+
+@r.post("/mcp/servers/{mid}/oauth/start", response_model=OAuthStartOut, responses={409: {"description": "client_required: this service needs your own OAuth client"}})
+async def mcp_oauth_start(mid: str, b: OAuthStartIn, s: AsyncSession = Depends(get_session)):
+    """Prepare a sign-in for a remote server and return the URL to open. The redirect must point back at one of this app's own origins."""
+    m = await s.get(McpServer, mid)
+    if not m or m.transport != "http" or not m.url:
+        raise HTTPException(404)
+    ru = b.redirect_uri.strip()
+    if not any(ru == o.rstrip("/") + "/oauth/callback" for o in get_settings().origins):
+        raise HTTPException(422, {"code": "origin", "message": f"Sign-in only returns to this app's own addresses. Add {ru.rsplit('/oauth/callback', 1)[0]} to FRONTEND_ORIGINS."})
+    try:
+        return {"url": await oauth.start(m.id, m.url, ru, b.client_id, b.client_secret, b.scope)}
+    except oauth.OAuthError as e:
+        raise _oauth_http(e)
+    except httpx.HTTPError as e:
+        raise HTTPException(400, {"code": "unreachable", "message": f"Couldn't reach the service ({type(e).__name__})."})
+
+
+@r.post("/oauth/finish", response_model=McpServerOut)
+async def mcp_oauth_finish(b: OAuthFinishIn, s: AsyncSession = Depends(get_session)):
+    """The browser came back from the service: store the tokens and connect."""
+    if b.error or not b.code:
+        oauth._pending.pop(b.state, None)
+        raise HTTPException(400, {"code": "denied", "message": "Sign-in was cancelled." if b.error == "access_denied" else f"The service said: {b.error or 'no code'}"})
+    try:
+        sid = await oauth.finish(b.state, b.code)
+    except oauth.OAuthError as e:
+        raise _oauth_http(e)
+    except httpx.HTTPError as e:
+        raise HTTPException(400, {"code": "unreachable", "message": f"Couldn't reach the service ({type(e).__name__})."})
+    return await mcp_connect(sid, s)
 
 
 # ------------------------------------------------------------ voice ticket

@@ -17,7 +17,10 @@ services:
       retries: 20
 
   back:
-    build: ./back
+    build:
+      context: ./back
+      args:
+        REGISTRY_URL: ${REGISTRY_URL:-}  # connector registry, downloaded into the image (docs/registry.md)
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy, required: false }
@@ -25,8 +28,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://agent:agent@db:5432/agent}
       SECRET_KEY: ${SECRET_KEY:?run ./setup.sh first}
       API_KEY: ${API_KEY:?run ./setup.sh first}
-      FRONTEND_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}   # every address you open the app at (sign-in returns only to these)
       WORKSPACE_DIR: /data/workspace
+      REGISTRY_URL: ${REGISTRY_URL:-}      # the server downloads it again when the copy in the image is missing or old
     ports: ["127.0.0.1:8000:8000"]       # published only for dictation (WebSocket); the API itself needs the key
     volumes:
       - whisper:/data/whisper          # model cache for local speech-to-text (downloaded once)

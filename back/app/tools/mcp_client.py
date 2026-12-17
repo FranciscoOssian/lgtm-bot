@@ -16,6 +16,14 @@ except ImportError:
 @asynccontextmanager
 async def _open(server: dict):
     secrets = decrypt_json(server.get("env_enc"))
+    if server["transport"] == "http" and server.get("id"):
+        from .. import oauth
+        try:
+            tok = await oauth.bearer(server["id"])
+        except oauth.OAuthError as e:
+            raise ToolError(str(e)) from None
+        if tok:
+            secrets = {**secrets, "Authorization": f"Bearer {tok}"}
     if server["transport"] == "stdio":
         params = StdioServerParameters(command=server["command"], args=server.get("args") or [], env=secrets or None)
         cm = stdio_client(params)
@@ -64,4 +72,8 @@ def root_cause(e: BaseException) -> str:
     """Unwrap anyio/asyncio ExceptionGroups into a readable message."""
     while isinstance(e, BaseExceptionGroup) and e.exceptions:
         e = e.exceptions[0]
+    if isinstance(e, ToolError):
+        return str(e)[:300]
+    if " 401 " in f" {e} " or "401 Unauthorized" in str(e):
+        return "The service turned the request down (401). Sign in again."
     return f"{type(e).__name__}: {str(e)[:300]}"

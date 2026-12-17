@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy import select
 from .config import get_settings
+from .core import get_setting
 from .db import SessionLocal, init_db
 from .models import Task
 from . import registry
@@ -32,6 +33,15 @@ async def _warn_unreadable_keys() -> None:
         pass
 
 
+async def _load_registry_url() -> None:
+    """A registry URL saved from the UI wins over REGISTRY_URL."""
+    try:
+        async with SessionLocal() as s:
+            registry.cache.ui_url = (await get_setting(s, "registry")).get("url") or None
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     st = get_settings()
@@ -40,7 +50,8 @@ async def lifespan(app: FastAPI):
     await init_db()
     await _warn_unreadable_keys()
     st.workspace  # ensure exists
-    registry.cache.kick()  # warm the MCP registry snapshot in the background; never blocks startup
+    await _load_registry_url()
+    registry.cache.kick()  # download the connector registry in the background when it is missing or old; never blocks startup
     worker = asyncio.create_task(run_worker()) if st.embedded_worker else None
     yield
     if worker:

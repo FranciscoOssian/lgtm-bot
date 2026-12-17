@@ -56,6 +56,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/config/registry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Registry Config */
+        get: operations["get_registry_config_api_config_registry_get"];
+        /**
+         * Put Registry Config
+         * @description Use another registry URL without restarting: it is downloaded now and only saved when it is a valid registry file.
+         */
+        put: operations["put_registry_config_api_config_registry_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/config/roles": {
         parameters: {
             query?: never;
@@ -322,24 +343,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/mcp/catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Mcp Catalog */
-        get: operations["mcp_catalog_api_mcp_catalog_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/mcp/registry-search": {
+    "/api/mcp/registry": {
         parameters: {
             query?: never;
             header?: never;
@@ -347,11 +351,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Registry Search
-         * @description Search a local snapshot of the official MCP Registry (refreshed hourly in the background). UNTRUSTED: nothing here is auto-connected.
-         *     With q shorter than 2 characters it only reports the snapshot state (used to warm it).
+         * Mcp Registry
+         * @description Browse or search the connector registry (docs/registry.md). UNTRUSTED text: nothing here is connected without a click.
          */
-        get: operations["registry_search_api_mcp_registry_search_get"];
+        get: operations["mcp_registry_api_mcp_registry_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -424,6 +427,26 @@ export interface paths {
         put?: never;
         /** Mcp Disconnect */
         post: operations["mcp_disconnect_api_mcp_servers__mid__disconnect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mcp/servers/{mid}/oauth/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mcp Oauth Start
+         * @description Prepare a sign-in for a remote server and return the URL to open. The redirect must point back at one of this app's own origins.
+         */
+        post: operations["mcp_oauth_start_api_mcp_servers__mid__oauth_start_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -564,6 +587,26 @@ export interface paths {
         put?: never;
         /** Mark all as read */
         post: operations["read_all_api_notifications_read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/oauth/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mcp Oauth Finish
+         * @description The browser came back from the service: store the tokens and connect.
+         */
+        post: operations["mcp_oauth_finish_api_oauth_finish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1094,52 +1137,6 @@ export interface components {
              */
             type: "call_end";
         };
-        /** CatalogEntry */
-        CatalogEntry: {
-            /**
-             * Args
-             * @default []
-             */
-            args?: string[];
-            /**
-             * Auth
-             * @enum {string}
-             */
-            auth: "none" | "api_key" | "oauth" | "oauth_client";
-            /** Category */
-            category: string;
-            /** Command */
-            command?: string | null;
-            /** Description */
-            description: string;
-            /**
-             * Env
-             * @description Names of environment variables / headers the user must provide
-             * @default []
-             */
-            env?: string[];
-            /** Id */
-            id: string;
-            /**
-             * Installed
-             * @description Status of the installed server, if any
-             */
-            installed?: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Transport
-             * @enum {string}
-             */
-            transport: "stdio" | "http";
-            /** Url */
-            url?: string | null;
-            /**
-             * Verified
-             * @description False = the connection command was not tested by the maintainers
-             */
-            verified: boolean;
-        };
         /** ConvIn */
         ConvIn: {
             /** Model Config Id */
@@ -1340,19 +1337,6 @@ export interface components {
             /** Id */
             id: string;
         };
-        /** McpCatalog */
-        McpCatalog: {
-            /** Entries */
-            entries: components["schemas"]["CatalogEntry"][];
-            /** Note */
-            note: string;
-            /**
-             * Popular
-             * @description Entry ids to feature first, in order
-             * @default []
-             */
-            popular?: string[];
-        };
         /** McpIn */
         McpIn: {
             /**
@@ -1426,6 +1410,18 @@ export interface components {
             last_error: string | null;
             /** Name */
             name: string;
+            /**
+             * Signin
+             * @description none = no sign-in; needed = sign in (again) before connecting
+             * @default none
+             * @enum {string}
+             */
+            signin?: "none" | "signed_in" | "needed";
+            /**
+             * Signin Client
+             * @description How this app is registered with the service
+             */
+            signin_client?: ("dynamic" | "manual") | null;
             /** Slug */
             slug: string;
             /**
@@ -1724,6 +1720,43 @@ export interface components {
             /** Ts */
             ts: string;
         };
+        /** OAuthFinishIn */
+        OAuthFinishIn: {
+            /** Code */
+            code?: string | null;
+            /**
+             * Error
+             * @description What the service sent back instead of a code (e.g. access_denied)
+             */
+            error?: string | null;
+            /** State */
+            state: string;
+        };
+        /** OAuthStartIn */
+        OAuthStartIn: {
+            /**
+             * Client Id
+             * @description Your own OAuth client, for services without dynamic registration
+             */
+            client_id?: string | null;
+            /** Client Secret */
+            client_secret?: string | null;
+            /**
+             * Redirect Uri
+             * @description <this app's origin>/oauth/callback; the origin must be one of FRONTEND_ORIGINS
+             */
+            redirect_uri: string;
+            /** Scope */
+            scope?: string | null;
+        };
+        /** OAuthStartOut */
+        OAuthStartOut: {
+            /**
+             * Url
+             * @description Send the browser here to sign in
+             */
+            url: string;
+        };
         /** Ok */
         Ok: {
             /**
@@ -1869,85 +1902,179 @@ export interface components {
             /** Embedded */
             embedded: number;
         };
-        /**
-         * RegistryLaunch
-         * @description How this app can run a registry server (remote URL, or an npm / PyPI package through npx / uvx).
-         */
-        RegistryLaunch: {
+        /** RegistryCategory */
+        RegistryCategory: {
+            /** Count */
+            count: number;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** RegistryConfig */
+        RegistryConfig: {
+            /** Detail */
+            detail?: string | null;
+            /** Entries */
+            entries: number;
+            /**
+             * Env Url
+             * @description REGISTRY_URL, if set
+             */
+            env_url?: string | null;
+            /**
+             * Source
+             * @description Where the URL comes from: saved in the app, or REGISTRY_URL
+             */
+            source?: ("ui" | "env") | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "loading" | "unavailable" | "unset";
+            /**
+             * Updated At
+             * @description When the list in use was downloaded (ISO)
+             */
+            updated_at?: string | null;
+            /**
+             * Url
+             * @description The URL in use
+             */
+            url?: string | null;
+        };
+        /** RegistryConfigIn */
+        RegistryConfigIn: {
+            /**
+             * Url
+             * @description https URL of a registry file; empty/null = go back to REGISTRY_URL
+             */
+            url?: string | null;
+        };
+        /** RegistryConnect */
+        RegistryConnect: {
             /**
              * Args
              * @default []
              */
             args?: string[];
+            /**
+             * Auth
+             * @enum {string}
+             */
+            auth: "none" | "oauth" | "api_key";
             /** Command */
             command?: string | null;
             /**
-             * Env
-             * @description Names of environment variables / HTTP headers the server declares
+             * Headers
+             * @description HTTP headers the user fills in (api_key)
              * @default []
              */
-            env?: string[];
+            headers?: string[];
+            /**
+             * Made For
+             * @description 'claude' = endpoint built for another client; it may refuse this app
+             */
+            made_for?: string | null;
+            /** Oauth Registration */
+            oauth_registration?: ("dynamic" | "client_required") | null;
+            /**
+             * Setup
+             * @description One paragraph to read before connecting
+             */
+            setup?: string | null;
             /**
              * Transport
              * @enum {string}
              */
-            transport: "stdio" | "http";
+            transport: "http" | "sse" | "stdio";
             /** Url */
             url?: string | null;
-        };
-        /** RegistrySearch */
-        RegistrySearch: {
             /**
-             * Detail
-             * @description Why it is unavailable (e.g. 'HTTP 503'), or that the snapshot is stale
+             * Url Template
+             * @description Regex the user's own URL must match, when the server has no fixed URL
              */
-            detail?: string | null;
-            /** Items */
-            items: components["schemas"]["RegistryServer"][];
-            /**
-             * State
-             * @description ready = snapshot available; loading = first download in progress; unavailable = registry unreachable and no snapshot
-             * @enum {string}
-             */
-            state: "ready" | "loading" | "unavailable";
-            /**
-             * Total
-             * @description Runnable servers in the snapshot
-             */
-            total: number;
+            url_template?: string | null;
         };
         /**
-         * RegistryServer
-         * @description UNTRUSTED third-party metadata from the official MCP Registry.
+         * RegistryEntry
+         * @description UNTRUSTED third-party metadata from the connector registry file (docs/registry.md). Show as plain text only.
          */
-        RegistryServer: {
+        RegistryEntry: {
+            /** Category */
+            category: string;
+            connect: components["schemas"]["RegistryConnect"];
             /** Description */
             description: string;
-            /**
-             * Icon
-             * @description https icon URL declared by the publisher (untrusted)
-             */
+            /** Icon */
             icon?: string | null;
-            launch: components["schemas"]["RegistryLaunch"];
+            /** Id */
+            id: string;
+            /**
+             * Installed
+             * @description Status of the installed server made from this entry, if any
+             */
+            installed?: string | null;
+            links: components["schemas"]["RegistryLinks"];
             /** Name */
             name: string;
             /**
-             * Publisher
-             * @description Namespace as claimed in the name, e.g. 'microsoft.com' or 'github.com/acme'. Not verified by this app
-             * @default
+             * Official
+             * @description Run by the company that makes the product, on its own domain
              */
-            publisher?: string;
-            /** Repository */
-            repository?: string | null;
-            /** Title */
-            title?: string | null;
+            official: boolean;
+            publisher: components["schemas"]["RegistryPublisher"];
+            /** Tagline */
+            tagline: string;
+            /** Tools */
+            tools: string[];
+            /** Verified */
+            verified?: string | null;
+        };
+        /** RegistryLinks */
+        RegistryLinks: {
+            /** Docs */
+            docs?: string | null;
+            /** Privacy */
+            privacy?: string | null;
+            /** Support */
+            support?: string | null;
+        };
+        /** RegistryList */
+        RegistryList: {
+            /** Categories */
+            categories: components["schemas"]["RegistryCategory"][];
             /**
-             * Updated
-             * @description When the registry last updated this entry (ISO)
+             * Detail
+             * @description Why the last download failed (the list shown, if any, is the previous one)
              */
-            updated?: string | null;
-            /** Version */
-            version?: string | null;
+            detail?: string | null;
+            /** Items */
+            items: components["schemas"]["RegistryEntry"][];
+            /**
+             * Popular
+             * @description Featured entries, only when browsing without a query
+             * @default []
+             */
+            popular?: components["schemas"]["RegistryEntry"][];
+            /**
+             * State
+             * @description unset = no registry URL configured
+             * @enum {string}
+             */
+            state: "ready" | "loading" | "unavailable" | "unset";
+            /**
+             * Total
+             * @description Entries matching the query/category (before the limit)
+             */
+            total: number;
+        };
+        /** RegistryPublisher */
+        RegistryPublisher: {
+            /** Name */
+            name: string;
+            /** Url */
+            url?: string | null;
         };
         /** RolesConfig */
         RolesConfig: {
@@ -2707,6 +2834,59 @@ export interface operations {
             };
         };
     };
+    get_registry_config_api_config_registry_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryConfig"];
+                };
+            };
+        };
+    };
+    put_registry_config_api_config_registry_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryConfigIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryConfig"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_roles_cfg_api_config_roles_get: {
         parameters: {
             query?: never;
@@ -3346,30 +3526,12 @@ export interface operations {
             };
         };
     };
-    mcp_catalog_api_mcp_catalog_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["McpCatalog"];
-                };
-            };
-        };
-    };
-    registry_search_api_mcp_registry_search_get: {
+    mcp_registry_api_mcp_registry_get: {
         parameters: {
             query?: {
                 q?: string;
+                category?: string | null;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -3383,7 +3545,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegistrySearch"];
+                    "application/json": components["schemas"]["RegistryList"];
                 };
             };
             /** @description Validation Error */
@@ -3566,6 +3728,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["McpServerOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mcp_oauth_start_api_mcp_servers__mid__oauth_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthStartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthStartOut"];
+                };
+            };
+            /** @description client_required: this service needs your own OAuth client */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3917,6 +4121,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ok"];
+                };
+            };
+        };
+    };
+    mcp_oauth_finish_api_oauth_finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthFinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpServerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

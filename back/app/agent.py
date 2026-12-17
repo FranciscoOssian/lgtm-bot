@@ -473,7 +473,7 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
             raise ValueError("No model configured. Add a provider and a model in Settings first.")
         mc, prov, spec = resolved
         rows = (await s.execute(select(McpServer).where(McpServer.enabled.is_(True), McpServer.status == "connected"))).scalars().all()
-        mcp = {r.slug: {"slug": r.slug, "name": r.name, "description": r.description, "transport": r.transport, "command": r.command, "args": r.args,
+        mcp = {r.slug: {"id": r.id, "slug": r.slug, "name": r.name, "description": r.description, "transport": r.transport, "command": r.command, "args": r.args,
                         "url": r.url, "env_enc": r.env_enc, "tools_cache": [t for t in r.tools_cache if (r.tool_policy or {}).get(t["name"]) != "deny"],
                         "tool_policy": r.tool_policy or {}} for r in rows}
         rules = await get_rules(s)

@@ -152,6 +152,14 @@ class McpServer(Base):
     created_at: Mapped[datetime] = mapped_column(TS, default=now)
 
 
+class McpOAuth(Base):
+    """Sign-in state of one remote MCP server: endpoints, OAuth client and tokens, all in one encrypted JSON (app/oauth.py)."""
+    __tablename__ = "mcp_oauth"
+    server_id: Mapped[str] = mapped_column(String, primary_key=True)
+    data_enc: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(TS, default=now, onupdate=now)
+
+
 class Event(Base):
     __tablename__ = "events"
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

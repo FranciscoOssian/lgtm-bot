@@ -18,7 +18,8 @@ export type Opts<O> = PathP<O> & QueryP<O> & BodyP<O>;
 type Args<O> = {} extends Opts<O> ? [opts?: Opts<O>] : [opts: Opts<O>];
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  /** `code`: machine-readable reason some routes send with the message (e.g. "client_required"). */
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 
 const fill = (tpl: string, params?: Record<string, unknown>) => tpl.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(String(params?.[k] ?? "")));
@@ -45,12 +46,13 @@ async function request(method: Method, tpl: string, opts: { path?: Record<string
   } finally { clearTimeout(timer); }
   if (res.status === 502 || res.status === 503 || res.status === 504) throw new ApiError(res.status, "The app is up, but the agent server is not answering.");
   if (!res.ok) {
-    let msg = res.statusText || `HTTP ${res.status}`;
+    let msg = res.statusText || `HTTP ${res.status}`, code: string | undefined;
     try {
       const j = await res.json();
-      msg = typeof j.detail === "string" ? j.detail : Array.isArray(j.detail) ? j.detail.map((d: { msg?: string }) => d.msg).join("; ") : JSON.stringify(j.detail ?? j);
+      if (j.detail && typeof j.detail === "object" && !Array.isArray(j.detail) && typeof j.detail.message === "string") { msg = j.detail.message; code = j.detail.code; }
+      else msg = typeof j.detail === "string" ? j.detail : Array.isArray(j.detail) ? j.detail.map((d: { msg?: string }) => d.msg).join("; ") : JSON.stringify(j.detail ?? j);
     } catch { /* body was not JSON */ }
-    throw new ApiError(res.status, msg);
+    throw new ApiError(res.status, msg, code);
   }
   return res.json();
 }

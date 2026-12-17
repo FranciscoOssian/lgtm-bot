@@ -24,5 +24,5 @@ else
     echo "         docker compose down -v"
   fi
 fi
-printf 'API_KEY=%s\nSECRET_KEY=%s\nCOMPOSE_PROFILES=local   # local Postgres container. For an external DB: delete this line and set DATABASE_URL\n# DATABASE_URL=postgresql://user:pass@host/dbname?sslmode=require\n' "$API_KEY" "$SECRET_KEY" > .env
+printf 'API_KEY=%s\nSECRET_KEY=%s\nCOMPOSE_PROFILES=local   # local Postgres container. For an external DB: delete this line and set DATABASE_URL\n# DATABASE_URL=postgresql://user:pass@host/dbname?sslmode=require\n# Connector registry (docs/registry.md): public list, or the raw URL of your own registry.json\nREGISTRY_URL=https://gist.githubusercontent.com/FranciscoOssian/52f9d572ab33035964e6ddcb68a1ff74/raw/registry.json\n# Every address you open the app at (sign-in returns only to these). With Tailscale add https://<machine>.<tailnet>.ts.net\nFRONTEND_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n' "$API_KEY" "$SECRET_KEY" > .env
 echo "Created .env. Next: docker compose up -d --build   (Podman: podman compose up -d --build)  → http://localhost:3000"

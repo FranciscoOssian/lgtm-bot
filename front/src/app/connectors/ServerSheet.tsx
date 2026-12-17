@@ -6,9 +6,9 @@ import type { S } from "@/lib/api";
 import { Tile, toolsLabel } from "./model";
 
 type Policy = "allow" | "ask" | "deny";
-export type ServerActions = { connect: (s: S["McpServerOut"]) => Promise<void>; disconnect: (s: S["McpServerOut"]) => Promise<void>; remove: (s: S["McpServerOut"]) => Promise<void>; policy: (s: S["McpServerOut"], tool: string, v: Policy | "") => Promise<void> };
+export type ServerActions = { connect: (s: S["McpServerOut"]) => Promise<void>; signin: (s: S["McpServerOut"]) => Promise<void>; disconnect: (s: S["McpServerOut"]) => Promise<void>; remove: (s: S["McpServerOut"]) => Promise<void>; policy: (s: S["McpServerOut"], tool: string, v: Policy | "") => Promise<void> };
 
-const status = (s: S["McpServerOut"]) => (s.status === "connected" ? toolsLabel(s.tools.length) : s.status === "error" ? "Couldn't connect" : "Off");
+const status = (s: S["McpServerOut"]) => (s.status === "connected" ? toolsLabel(s.tools.length) : s.signin === "needed" ? "Needs sign-in" : s.status === "error" ? "Couldn't connect" : "Off");
 
 /** A connected thing: what it is, whether it works, and the few things you can do to it. */
 export default function ServerSheet({ server, icon, actions, onClose }: { server: S["McpServerOut"] | null; icon?: string; actions: ServerActions; onClose: () => void }) {
@@ -27,7 +27,9 @@ export default function ServerSheet({ server, icon, actions, onClose }: { server
         {err && <div className="banner" role="alert">{err}</div>}
 
         <div className="row">
-          {s.status === "connected"
+          {s.signin === "needed" || (s.status === "error" && s.signin !== "none")
+            ? <button className="btn primary grow" disabled={busy} onClick={() => run(() => actions.signin(s))}>{busy ? <><Icon n="spin" size={16} spin /> Opening sign-in…</> : <><Icon n="lock" size={16} /> Sign in again</>}</button>
+            : s.status === "connected"
             ? <><button className="btn grow" disabled={busy} onClick={() => run(() => actions.connect(s))}>{busy ? <Icon n="spin" size={16} spin /> : <Icon n="retry" size={16} />} Refresh tools</button>
               <button className="btn grow" disabled={busy} onClick={() => run(() => actions.disconnect(s))}>Turn off</button></>
             : <button className="btn primary grow" disabled={busy} onClick={() => run(() => actions.connect(s))}>{busy ? <><Icon n="spin" size={16} spin /> Connecting…</> : s.status === "error" ? "Try again" : "Turn on"}</button>}

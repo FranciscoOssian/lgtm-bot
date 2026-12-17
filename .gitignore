@@ -12,3 +12,5 @@ docs/api/openapi.v1.previous.json
 front/tools/readme/plates/
 front/tools/readme/events.json
 front/tools/readme/audio/
+back/registry.json
+back/registry.tmp

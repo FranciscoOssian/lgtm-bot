@@ -6,20 +6,26 @@ const PORT = Number(process.env.MOCK_PORT ?? 4010);
 const now = () => new Date().toISOString();
 const MAIN = "main-1", CH = "ch-1";
 const DEMO_TOOLS = [{ name: "read_file", description: "Read a file", readonly: true }, { name: "write_file", description: "Write a file", readonly: false }];
-const CAT = (id, name, category, description, auth = "none", extra = {}) => ({ id, name, category, description, transport: "stdio", command: "npx", args: ["-y", "@demo/" + id], env: auth === "api_key" ? ["TOKEN"] : [], url: null, auth, verified: false, installed: null, ...extra });
-const CATALOG = [CAT("fetch", "Web Fetch", "Web", "Read any web page as clean text."), CAT("time", "Time & Timezones", "Utilities", "Current time and time zone conversion."),
-  CAT("filesystem", "Filesystem", "Files", "Read and write files in one folder.", "none", { args: ["-y", "@demo/fs", "/path/to/allowed/dir"] }), CAT("context7", "Context7 Docs", "Dev", "Up-to-date documentation for code libraries."),
-  CAT("playwright", "Playwright Browser", "Web", "Drive a real browser."), CAT("brave-search", "Brave Search", "Web", "Search the web with Brave.", "api_key"),
-  CAT("github", "GitHub", "Dev", "Repos, issues and pull requests.", "api_key", { transport: "http", command: null, args: [], url: "https://api.example/mcp" }),
-  CAT("notion", "Notion", "Notes", "Search and edit your Notion pages.", "api_key"), CAT("slack", "Slack", "Messages", "Read and post Slack messages.", "api_key"),
-  CAT("postgres", "PostgreSQL (read-only)", "Data", "Query a Postgres database."), CAT("deepwiki", "DeepWiki", "Docs", "Ask questions about any public GitHub repository.", "none", { transport: "http", command: null, args: [], url: "https://mcp.example/deepwiki" }),
-  CAT("ms-learn", "Microsoft Learn", "Docs", "Search official Microsoft documentation.", "none", { transport: "http", command: null, args: [], url: "https://mcp.example/learn" }),
-  CAT("git", "Git", "Dev", "Read and search a local git repository."), CAT("memory", "Knowledge Graph Memory", "Notes", "A small graph of facts the agent can write and recall."),
-  CAT("linear", "Linear", "Dev", "Needs OAuth, not supported yet.", "oauth")];
-const POPULAR = ["fetch", "context7", "playwright", "filesystem", "github", "notion", "brave-search", "deepwiki"];
-const REG = (name, description, launch, extra = {}) => ({ name, title: null, description, version: "1.0.0", repository: "https://github.com/example/" + name.split("/")[1], icon: null, publisher: name.startsWith("io.github.") ? "github.com/" + name.split("/")[0].slice(10) : name.split("/")[0].split(".").reverse().join("."), updated: new Date(Date.now() - 3 * 864e5).toISOString(), launch, ...extra });
-const REGISTRY = [REG("io.github.acme/git-tools", "Git operations for your repositories", { transport: "stdio", command: "npx", args: ["-y", "@acme/git-tools"], url: null, env: [] }), REG("io.github.acme/git-hosted", "Hosted git helper", { transport: "http", command: null, args: [], url: "https://git.example.com/mcp", env: ["Authorization"] })];
+// Connector registry (lgtm-bot.registry/v1, see docs/registry.md), already in the shape the back-end serves.
+const E = (id, name, category, tagline, connect, extra = {}) => ({ id, name, tagline, description: tagline + " Demo entry.", icon: null, publisher: { name: extra.pub ?? name, url: null }, official: extra.official ?? true, verified: "manual", category, tools: extra.tools ?? [],
+  links: { docs: "https://example.com/docs", support: null, privacy: null }, connect: { transport: "stdio", url: null, url_template: null, auth: "none", oauth_registration: null, headers: [], setup: null, made_for: null, command: "npx", args: ["-y", "@demo/" + id], ...connect }, installed: null });
+const HTTP = (url, more = {}) => ({ transport: "http", command: null, args: [], url, ...more });
+const REGISTRY = [
+  E("google-drive", "Google Drive", "files", "Search, read, and upload files", HTTP("https://drivemcp.googleapis.com/mcp/v1", { auth: "oauth", oauth_registration: "client_required", setup: "Needs your own Google OAuth client." }), { pub: "Google", tools: ["search_files", "read_file_content", "create_file", "copy_file", "share_file", "trash_file", "update_file", "get_file_metadata", "list_recent_files", "download_file_content"] }),
+  E("notion", "Notion", "notes", "Search and edit your Notion pages", HTTP("https://mcp.notion.com/mcp", { auth: "oauth" }), { tools: ["notion-search", "notion-fetch"] }),
+  E("github", "GitHub", "dev", "Repos, issues and pull requests", HTTP("https://api.example/mcp", { auth: "api_key", headers: ["Authorization"], setup: "Create a personal access token and enter it as: Bearer <token>." })),
+  E("fetch", "Web Fetch", "web", "Read any web page as clean text", { command: "uvx", args: ["mcp-server-fetch"] }, { pub: "Model Context Protocol", tools: ["fetch"] }),
+  E("filesystem", "Filesystem", "files", "Read and write files in one folder", { args: ["-y", "@demo/fs", "/path/to/allowed/dir"] }, { pub: "Model Context Protocol" }),
+  E("deepwiki", "DeepWiki", "docs", "Ask questions about any public GitHub repository", HTTP("https://mcp.example/deepwiki"), { pub: "Cognition", tools: ["read_wiki_structure", "read_wiki_contents", "ask_question"] }),
+  E("playwright", "Playwright Browser", "web", "Drive a real browser", {}, { pub: "Microsoft" }),
+  E("time", "Time & Timezones", "other", "Current time and time zone conversion", {}),
+  E("linear", "Linear", "tasks", "Issues, projects and cycles", HTTP("https://mcp.linear.app/mcp", { auth: "oauth" })),
+  E("git-tools", "Git Tools", "dev", "Hosted git helper", HTTP("https://git.example.com/mcp"), { official: false, pub: "Acme" }),
+];
+const CATS = { files: "Files & docs", notes: "Notes & knowledge", tasks: "Tasks & projects", dev: "Developer", web: "Web & search", docs: "Reference docs", other: "Other" };
+const POPULAR = ["google-drive", "notion", "github", "fetch", "deepwiki", "playwright"];
 const state = {
+  registryUrl: "https://gist.githubusercontent.com/demo/raw/registry.json",
   convs: [{ id: CH, kind: "channel", title: "Job search", pinned: false, model_config_id: null, updated_at: now(), todos: [] }],
   messages: { [MAIN]: [], [CH]: [
     { id: "m1", role: "user", text: "Find three remote roles", reasoning: "", tool_calls: [], attachments: [], created_at: now() },
@@ -82,14 +88,24 @@ const routes = [
   ["PUT", /^\/api\/config\/agent$/, async (m, req) => (state.agent = { ...state.agent, ...(await readBody(req)) })],
   ["GET", /^\/api\/notifications$/, () => [{ id: "n1", title: "Finished research", body: "Three options saved.", ts: now(), read: false, link: "/c/" + CH }]],
   ["POST", /^\/api\/notifications\/read$/, () => ({ ok: true })],
+  ["GET", /^\/api\/mcp\/registry$/, (m, req) => { const u = new URL(req.url, "http://x"), q = (u.searchParams.get("q") ?? "").toLowerCase(), cat = u.searchParams.get("category");
+    const mark = (e) => ({ ...e, installed: state.mcp.find((x) => x.catalog_id === e.id)?.status ?? null });
+    let items = REGISTRY.filter((e) => !cat || e.category === cat); if (q.length >= 2) items = items.filter((e) => (e.name + " " + e.tagline + " " + e.tools.join(" ")).toLowerCase().includes(q));
+    const counts = {}; REGISTRY.forEach((e) => { counts[e.category] = (counts[e.category] ?? 0) + 1; });
+    return { state: "ready", detail: null, total: items.length, categories: Object.entries(CATS).filter(([k]) => counts[k]).map(([id, label]) => ({ id, label, count: counts[id] })),
+      popular: q.length < 2 && !cat ? POPULAR.map((i) => mark(REGISTRY.find((e) => e.id === i))) : [], items: items.map(mark) }; }],
+  ["GET", /^\/api\/config\/registry$/, () => ({ url: state.registryUrl, source: "env", env_url: state.registryUrl, state: "ready", detail: null, entries: REGISTRY.length, updated_at: new Date(Date.now() - 2 * 3600e3).toISOString() })],
+  ["PUT", /^\/api\/config\/registry$/, async (m, req) => { const b = await readBody(req); state.registryUrl = b.url ?? state.registryUrl; return { url: state.registryUrl, source: b.url ? "ui" : "env", env_url: "https://gist.githubusercontent.com/demo/raw/registry.json", state: "ready", detail: null, entries: REGISTRY.length, updated_at: new Date().toISOString() }; }],
+  ["POST", /^\/api\/mcp\/servers\/([^/]+)\/oauth\/start$/, async (m, req) => { const b = await readBody(req); const sv = state.mcp.find((x) => x.id === m[1]); if (sv) sv.signin = "needed";
+    return { url: b.redirect_uri + "?state=demo-" + m[1] + "&code=demo-code" }; }],   // the "service" signs you in at once
+  ["POST", /^\/api\/oauth\/finish$/, async (m, req, res) => { const b = await readBody(req); const sv = state.mcp.find((x) => "demo-" + x.id === b.state);
+    if (!sv) { json(res, { detail: { code: "signin_required", message: "Expired" } }, 400); return "STREAM"; } Object.assign(sv, { status: "connected", enabled: true, signin: "signed_in", signin_client: "dynamic", tools: [{ name: "search", description: "Search", readonly: true }, { name: "create_page", description: "Create a page", readonly: false }] }); return sv; }],
   ["GET", /^\/api\/mcp\/servers$/, () => state.mcp],
   ["POST", /^\/api\/mcp\/servers$/, async (m, req) => { const b = await readBody(req); const o = { id: "m" + (state.mcp.length + 1) + Date.now() % 1000, slug: b.slug, name: b.name, description: b.description ?? "", transport: b.transport, command: b.command ?? null, args: b.args ?? [], url: b.url ?? null, env_keys: Object.keys(b.env ?? {}), enabled: false, status: "disconnected", last_error: null, tools: [], tool_policy: {}, catalog_id: b.catalog_id ?? null }; state.mcp.push(o); return o; }],
   ["POST", /^\/api\/mcp\/servers\/([^/]+)\/connect$/, (m) => { const o = state.mcp.find((x) => x.id === m[1]); o.status = "connected"; o.enabled = true; o.tools = DEMO_TOOLS; return o; }],
   ["POST", /^\/api\/mcp\/servers\/([^/]+)\/disconnect$/, (m) => { const o = state.mcp.find((x) => x.id === m[1]); o.status = "disconnected"; o.enabled = false; return o; }],
   ["PATCH", /^\/api\/mcp\/servers\/([^/]+)$/, async (m, req) => { const o = state.mcp.find((x) => x.id === m[1]); Object.assign(o, await readBody(req)); return o; }],
   ["DELETE", /^\/api\/mcp\/servers\/([^/]+)$/, (m) => { state.mcp = state.mcp.filter((x) => x.id !== m[1]); return { ok: true }; }],
-  ["GET", /^\/api\/mcp\/catalog$/, () => ({ note: "Demo catalog", popular: POPULAR, entries: CATALOG.map((e) => ({ ...e, installed: state.mcp.find((x) => x.catalog_id === e.id)?.status ?? null })) })],
-  ["GET", /^\/api\/mcp\/registry-search$/, (m, req) => { const q = (new URL(req.url, "http://x").searchParams.get("q") ?? "").toLowerCase(); return { state: "ready", detail: null, total: REGISTRY.length, items: q.length < 2 ? [] : REGISTRY.filter((r) => (r.name + r.description).toLowerCase().includes(q)) }; }],
   ["GET", /^\/api\/tasks$/, () => state.tasks],
   ["POST", /^\/api\/tasks$/, async (m, req) => { const b = await readBody(req); const t = { ...state.tasks[0], ...b, id: "tk" + (state.tasks.length + 1) + Date.now() % 997, status: "pending", failures: 0, last_run_at: null, next_run_at: new Date(Date.now() + 7200e3).toISOString(), webhook_path: null }; state.tasks.push(t); state.runs2[t.id] = []; return t; }],
   ["PUT", /^\/api\/tasks\/([^/]+)$/, async (m, req) => { const t = state.tasks.find((x) => x.id === m[1]); Object.assign(t, await readBody(req)); return t; }],

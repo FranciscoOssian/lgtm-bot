@@ -13,6 +13,10 @@ RUN if [ "$WITH_WHISPER" = "1" ]; then pip install faster-whisper || echo "faste
 ARG WITH_KOKORO=1
 RUN if [ "$WITH_KOKORO" = "1" ]; then pip install kokoro-onnx || echo "kokoro-onnx could not be installed; local voice disabled"; fi
 COPY app ./app
+# Connector registry (docs/registry.md): downloaded at build time so the list is there even offline. Never fails the build; the server
+# downloads it again on start when it is missing, and the URL can be changed in the app (Connectors → Registry).
+ARG REGISTRY_URL=
+RUN if [ -n "$REGISTRY_URL" ]; then curl -fsSL --max-time 60 "$REGISTRY_URL" -o /app/registry.json || echo "registry download failed; the server will retry"; fi
 RUN useradd -m -u 10001 agent && mkdir -p /data/workspace /data/whisper /data/kokoro && chown -R agent:agent /data /app
 USER agent
 ENV WORKSPACE_DIR=/data/workspace HOME=/home/agent

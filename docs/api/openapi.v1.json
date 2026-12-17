@@ -301,111 +301,6 @@
         "title": "CallEnd",
         "type": "object"
       },
-      "CatalogEntry": {
-        "properties": {
-          "args": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Args",
-            "type": "array"
-          },
-          "auth": {
-            "enum": [
-              "none",
-              "api_key",
-              "oauth",
-              "oauth_client"
-            ],
-            "title": "Auth",
-            "type": "string"
-          },
-          "category": {
-            "title": "Category",
-            "type": "string"
-          },
-          "command": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Command"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "env": {
-            "default": [],
-            "description": "Names of environment variables / headers the user must provide",
-            "items": {
-              "type": "string"
-            },
-            "title": "Env",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "installed": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Status of the installed server, if any",
-            "title": "Installed"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "transport": {
-            "enum": [
-              "stdio",
-              "http"
-            ],
-            "title": "Transport",
-            "type": "string"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          },
-          "verified": {
-            "description": "False = the connection command was not tested by the maintainers",
-            "title": "Verified",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "category",
-          "description",
-          "transport",
-          "auth",
-          "verified"
-        ],
-        "title": "CatalogEntry",
-        "type": "object"
-      },
       "ConvIn": {
         "properties": {
           "model_config_id": {
@@ -926,36 +821,6 @@
         "title": "MainThread",
         "type": "object"
       },
-      "McpCatalog": {
-        "properties": {
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/CatalogEntry"
-            },
-            "title": "Entries",
-            "type": "array"
-          },
-          "note": {
-            "title": "Note",
-            "type": "string"
-          },
-          "popular": {
-            "default": [],
-            "description": "Entry ids to feature first, in order",
-            "items": {
-              "type": "string"
-            },
-            "title": "Popular",
-            "type": "array"
-          }
-        },
-        "required": [
-          "note",
-          "entries"
-        ],
-        "title": "McpCatalog",
-        "type": "object"
-      },
       "McpIn": {
         "properties": {
           "args": {
@@ -1168,6 +1033,33 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "signin": {
+            "default": "none",
+            "description": "none = no sign-in; needed = sign in (again) before connecting",
+            "enum": [
+              "none",
+              "signed_in",
+              "needed"
+            ],
+            "title": "Signin",
+            "type": "string"
+          },
+          "signin_client": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dynamic",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this app is registered with the service",
+            "title": "Signin Client"
           },
           "slug": {
             "title": "Slug",
@@ -1804,6 +1696,111 @@
         "title": "NotificationOut",
         "type": "object"
       },
+      "OAuthFinishIn": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the service sent back instead of a code (e.g. access_denied)",
+            "title": "Error"
+          },
+          "state": {
+            "maxLength": 200,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "OAuthFinishIn",
+        "type": "object"
+      },
+      "OAuthStartIn": {
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your own OAuth client, for services without dynamic registration",
+            "title": "Client Id"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          },
+          "redirect_uri": {
+            "description": "<this app's origin>/oauth/callback; the origin must be one of FRONTEND_ORIGINS",
+            "maxLength": 300,
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          }
+        },
+        "required": [
+          "redirect_uri"
+        ],
+        "title": "OAuthStartIn",
+        "type": "object"
+      },
+      "OAuthStartOut": {
+        "properties": {
+          "url": {
+            "description": "Send the browser here to sign in",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "OAuthStartOut",
+        "type": "object"
+      },
       "Ok": {
         "properties": {
           "ok": {
@@ -2089,8 +2086,136 @@
         "title": "Reembedded",
         "type": "object"
       },
-      "RegistryLaunch": {
-        "description": "How this app can run a registry server (remote URL, or an npm / PyPI package through npx / uvx).",
+      "RegistryCategory": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "count"
+        ],
+        "title": "RegistryCategory",
+        "type": "object"
+      },
+      "RegistryConfig": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "env_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "REGISTRY_URL, if set",
+            "title": "Env Url"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ui",
+                  "env"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the URL comes from: saved in the app, or REGISTRY_URL",
+            "title": "Source"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "loading",
+              "unavailable",
+              "unset"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the list in use was downloaded (ISO)",
+            "title": "Updated At"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The URL in use",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "state",
+          "entries"
+        ],
+        "title": "RegistryConfig",
+        "type": "object"
+      },
+      "RegistryConfigIn": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "https URL of a registry file; empty/null = go back to REGISTRY_URL",
+            "title": "Url"
+          }
+        },
+        "title": "RegistryConfigIn",
+        "type": "object"
+      },
+      "RegistryConnect": {
         "properties": {
           "args": {
             "default": [],
@@ -2099,6 +2224,15 @@
             },
             "title": "Args",
             "type": "array"
+          },
+          "auth": {
+            "enum": [
+              "none",
+              "oauth",
+              "api_key"
+            ],
+            "title": "Auth",
+            "type": "string"
           },
           "command": {
             "anyOf": [
@@ -2111,21 +2245,294 @@
             ],
             "title": "Command"
           },
-          "env": {
+          "headers": {
             "default": [],
-            "description": "Names of environment variables / HTTP headers the server declares",
+            "description": "HTTP headers the user fills in (api_key)",
             "items": {
               "type": "string"
             },
-            "title": "Env",
+            "title": "Headers",
             "type": "array"
+          },
+          "made_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "'claude' = endpoint built for another client; it may refuse this app",
+            "title": "Made For"
+          },
+          "oauth_registration": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dynamic",
+                  "client_required"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oauth Registration"
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One paragraph to read before connecting",
+            "title": "Setup"
           },
           "transport": {
             "enum": [
-              "stdio",
-              "http"
+              "http",
+              "sse",
+              "stdio"
             ],
             "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "url_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Regex the user's own URL must match, when the server has no fixed URL",
+            "title": "Url Template"
+          }
+        },
+        "required": [
+          "transport",
+          "auth"
+        ],
+        "title": "RegistryConnect",
+        "type": "object"
+      },
+      "RegistryEntry": {
+        "description": "UNTRUSTED third-party metadata from the connector registry file (docs/registry.md). Show as plain text only.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "connect": {
+            "$ref": "#/components/schemas/RegistryConnect"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Status of the installed server made from this entry, if any",
+            "title": "Installed"
+          },
+          "links": {
+            "$ref": "#/components/schemas/RegistryLinks"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "official": {
+            "description": "Run by the company that makes the product, on its own domain",
+            "title": "Official",
+            "type": "boolean"
+          },
+          "publisher": {
+            "$ref": "#/components/schemas/RegistryPublisher"
+          },
+          "tagline": {
+            "title": "Tagline",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tagline",
+          "description",
+          "publisher",
+          "official",
+          "category",
+          "tools",
+          "links",
+          "connect"
+        ],
+        "title": "RegistryEntry",
+        "type": "object"
+      },
+      "RegistryLinks": {
+        "properties": {
+          "docs": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs"
+          },
+          "privacy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy"
+          },
+          "support": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support"
+          }
+        },
+        "title": "RegistryLinks",
+        "type": "object"
+      },
+      "RegistryList": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last download failed (the list shown, if any, is the previous one)",
+            "title": "Detail"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegistryEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "popular": {
+            "default": [],
+            "description": "Featured entries, only when browsing without a query",
+            "items": {
+              "$ref": "#/components/schemas/RegistryEntry"
+            },
+            "title": "Popular",
+            "type": "array"
+          },
+          "state": {
+            "description": "unset = no registry URL configured",
+            "enum": [
+              "ready",
+              "loading",
+              "unavailable",
+              "unset"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "description": "Entries matching the query/category (before the limit)",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "total",
+          "categories",
+          "items"
+        ],
+        "title": "RegistryList",
+        "type": "object"
+      },
+      "RegistryPublisher": {
+        "properties": {
+          "name": {
+            "title": "Name",
             "type": "string"
           },
           "url": {
@@ -2141,140 +2548,9 @@
           }
         },
         "required": [
-          "transport"
+          "name"
         ],
-        "title": "RegistryLaunch",
-        "type": "object"
-      },
-      "RegistrySearch": {
-        "properties": {
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it is unavailable (e.g. 'HTTP 503'), or that the snapshot is stale",
-            "title": "Detail"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RegistryServer"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "state": {
-            "description": "ready = snapshot available; loading = first download in progress; unavailable = registry unreachable and no snapshot",
-            "enum": [
-              "ready",
-              "loading",
-              "unavailable"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "total": {
-            "description": "Runnable servers in the snapshot",
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "state",
-          "total",
-          "items"
-        ],
-        "title": "RegistrySearch",
-        "type": "object"
-      },
-      "RegistryServer": {
-        "description": "UNTRUSTED third-party metadata from the official MCP Registry.",
-        "properties": {
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "icon": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "https icon URL declared by the publisher (untrusted)",
-            "title": "Icon"
-          },
-          "launch": {
-            "$ref": "#/components/schemas/RegistryLaunch"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "publisher": {
-            "default": "",
-            "description": "Namespace as claimed in the name, e.g. 'microsoft.com' or 'github.com/acme'. Not verified by this app",
-            "title": "Publisher",
-            "type": "string"
-          },
-          "repository": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Repository"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "updated": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the registry last updated this entry (ISO)",
-            "title": "Updated"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "name",
-          "description",
-          "launch"
-        ],
-        "title": "RegistryServer",
+        "title": "RegistryPublisher",
         "type": "object"
       },
       "RolesConfig": {
@@ -3975,6 +4251,71 @@
         "summary": "Rename the agent / pause or resume all background work"
       }
     },
+    "/api/config/registry": {
+      "get": {
+        "operationId": "get_registry_config_api_config_registry_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Get Registry Config"
+      },
+      "put": {
+        "description": "Use another registry URL without restarting: it is downloaded now and only saved when it is a valid registry file.",
+        "operationId": "put_registry_config_api_config_registry_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistryConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Put Registry Config"
+      }
+    },
     "/api/config/roles": {
       "get": {
         "operationId": "get_roles_cfg_api_config_roles_get",
@@ -4865,33 +5206,10 @@
         "summary": "Main Thread"
       }
     },
-    "/api/mcp/catalog": {
+    "/api/mcp/registry": {
       "get": {
-        "operationId": "mcp_catalog_api_mcp_catalog_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/McpCatalog"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "security": [
-          {
-            "APIKeyHeader": []
-          }
-        ],
-        "summary": "Mcp Catalog"
-      }
-    },
-    "/api/mcp/registry-search": {
-      "get": {
-        "description": "Search a local snapshot of the official MCP Registry (refreshed hourly in the background). UNTRUSTED: nothing here is auto-connected.\nWith q shorter than 2 characters it only reports the snapshot state (used to warm it).",
-        "operationId": "registry_search_api_mcp_registry_search_get",
+        "description": "Browse or search the connector registry (docs/registry.md). UNTRUSTED text: nothing here is connected without a click.",
+        "operationId": "mcp_registry_api_mcp_registry_get",
         "parameters": [
           {
             "in": "query",
@@ -4903,6 +5221,35 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 30,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 60,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -4910,7 +5257,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RegistrySearch"
+                  "$ref": "#/components/schemas/RegistryList"
                 }
               }
             },
@@ -4932,7 +5279,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Registry Search"
+        "summary": "Mcp Registry"
       }
     },
     "/api/mcp/servers": {
@@ -5185,6 +5532,64 @@
           }
         ],
         "summary": "Mcp Disconnect"
+      }
+    },
+    "/api/mcp/servers/{mid}/oauth/start": {
+      "post": {
+        "description": "Prepare a sign-in for a remote server and return the URL to open. The redirect must point back at one of this app's own origins.",
+        "operationId": "mcp_oauth_start_api_mcp_servers__mid__oauth_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mid",
+            "required": true,
+            "schema": {
+              "title": "Mid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "client_required: this service needs your own OAuth client"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Mcp Oauth Start"
       }
     },
     "/api/memories": {
@@ -5699,6 +6104,50 @@
           }
         ],
         "summary": "Mark all as read"
+      }
+    },
+    "/api/oauth/finish": {
+      "post": {
+        "description": "The browser came back from the service: store the tokens and connect.",
+        "operationId": "mcp_oauth_finish_api_oauth_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthFinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Mcp Oauth Finish"
       }
     },
     "/api/presets": {
