@@ -29,3 +29,10 @@ See `.agents/skills/api-contract-sync`. Never edit `schema.d.ts` or the snapshot
 - WebSocket `/ws/stt?ticket=&provider=&model=&lang=`: the three optional parameters are per-device overrides, validated server-side. Whisper sends `{"type":"status","state":"loading"|"ready"}` before partial/final messages; the client sends audio only after `ready`.
 - `RegistryServer` gained `icon`, `publisher`, `updated`. `registry-search?q=` with an empty `q` returns the newest items (browse); one character returns none.
 - `McpCatalog` gained `popular: string[]` (catalog ids).
+
+
+## Web Push additions (2026-12-18)
+- `GET /api/push/config` → `PushConfigOut { enabled, public_key, devices }` (`enabled` false when VAPID keys are absent; only the public key is returned).
+- `POST /api/push/subscribe` (`PushSubscribeIn { endpoint, keys{p256dh,auth}, label, user_agent }`) → `PushSubscribeOut`; upserts by endpoint and reactivates it. 409 when push is not configured, 422 for an invalid body.
+- `DELETE /api/push/subscribe?endpoint=…` → `Ok`; removes the subscription for that endpoint.
+- `POST /api/push/test` → `PushTestResult { sent, failed, removed, errors }`; 404 when there are no active devices. 404/410 from a push service deactivates that subscription.

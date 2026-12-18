@@ -7,7 +7,24 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 STORE="${XDG_CONFIG_HOME:-$HOME/.config}/lgtm-bot"
-if [ -f .env ]; then echo ".env already exists — keeping it."; exit 0; fi
+vapid() {  # prints "VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=..." lines (EC P-256, needs python3 + cryptography)
+  python3 - <<'PY' 2>/dev/null || true
+import base64
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives import serialization
+b = lambda d: base64.urlsafe_b64encode(d).rstrip(b"=").decode()
+k = ec.generate_private_key(ec.SECP256R1())
+pub = k.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+print("VAPID_PUBLIC_KEY=" + b(pub))
+print("VAPID_PRIVATE_KEY=" + b(k.private_numbers().private_value.to_bytes(32, "big")))
+PY
+}
+if [ -f .env ]; then
+  if ! grep -q '^VAPID_PRIVATE_KEY=.' .env; then
+    if V="$(vapid)" && [ -n "$V" ]; then printf '%s\n' "$V" >> .env; echo "Added Web Push keys to the existing .env (restart the stack to enable push notifications)."; fi
+  fi
+  echo ".env already exists — keeping it."; exit 0
+fi
 rnd() { head -c 48 /dev/urandom | base64 | tr -d '/+=\n' | head -c 44; }
 umask 077
 if [ -f "$STORE/secrets.env" ]; then
@@ -24,5 +41,6 @@ else
     echo "         docker compose down -v"
   fi
 fi
-printf 'API_KEY=%s\nSECRET_KEY=%s\nCOMPOSE_PROFILES=local   # local Postgres container. For an external DB: delete this line and set DATABASE_URL\n# DATABASE_URL=postgresql://user:pass@host/dbname?sslmode=require\n# Connector registry (docs/registry.md): public list, or the raw URL of your own registry.json\nREGISTRY_URL=https://gist.githubusercontent.com/FranciscoOssian/52f9d572ab33035964e6ddcb68a1ff74/raw/registry.json\n# Every address you open the app at (sign-in returns only to these). With Tailscale add https://<machine>.<tailnet>.ts.net\nFRONTEND_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n' "$API_KEY" "$SECRET_KEY" > .env
+V="$(vapid)"
+printf 'API_KEY=%s\nSECRET_KEY=%s\n%s\nCOMPOSE_PROFILES=local   # local Postgres container. For an external DB: delete this line and set DATABASE_URL\n# DATABASE_URL=postgresql://user:pass@host/dbname?sslmode=require\n# Connector registry (docs/registry.md): public list, or the raw URL of your own registry.json\nREGISTRY_URL=https://gist.githubusercontent.com/FranciscoOssian/52f9d572ab33035964e6ddcb68a1ff74/raw/registry.json\n# Every address you open the app at (sign-in returns only to these). With Tailscale add https://<machine>.<tailnet>.ts.net\nFRONTEND_ORIGINS=http://localhost:3000,http://127.0.0.1:3000\n# Web Push (VAPID): generated above; VAPID_SUBJECT can be your email as mailto:you@example.com\nVAPID_SUBJECT=mailto:admin@localhost\n' "$API_KEY" "$SECRET_KEY" "$V" > .env
 echo "Created .env. Next: docker compose up -d --build   (Podman: podman compose up -d --build)  → http://localhost:3000"

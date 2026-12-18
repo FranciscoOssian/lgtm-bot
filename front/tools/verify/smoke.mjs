@@ -303,6 +303,10 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       const mf = await page.evaluate(async () => { const l = document.querySelector("link[rel=manifest]"); if (!l) return null; return fetch(l.href).then((r) => r.json()); });
       if (!mf) fail("no <link rel=manifest>"); else { if (mf.display !== "standalone") fail("manifest.display != standalone"); for (const i of mf.icons ?? []) { const r = await fetch(BASE + i.src); if (!r.ok) fail("icon missing " + i.src); } if (!(mf.icons ?? []).some((i) => i.purpose === "maskable")) fail("manifest has no maskable icon"); }
       const sw = await fetch(BASE + "/sw.js"); if (!sw.ok) fail("sw.js not served");
+      else { const swt = await sw.text(); if (!/addEventListener\("push"/.test(swt) || !/notificationclick/.test(swt)) fail("sw.js has no push/notificationclick handlers"); }
+      // push settings: the toggle is present and reflects the server config (headless Chrome is not subscribed by default)
+      await page.goto(BASE + "/settings/agent", { waitUntil: "networkidle" }); await page.waitForTimeout(300);
+      if (!(await page.locator(".xrow:has-text('Push notifications') .xswitch").count())) fail(`${name}: push notifications toggle missing in Settings`);
     }
     await ctx.close();
   }

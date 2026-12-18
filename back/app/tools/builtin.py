@@ -213,9 +213,11 @@ async def t_search_conversations(a, ctx):
 
 
 async def notify_user(a, ctx):
+    from ..routes.push_hooks import push_notification
     async with SessionLocal() as s:
         s.add(Notification(title=a["title"][:120], body=a.get("body", "")[:2000], link=f"/c/{ctx.conversation_id}"))
         await s.commit()
+    push_notification(a["title"][:120], a.get("body", "")[:300], f"/c/{ctx.conversation_id}", "notify")
     return "notification sent"
 
 

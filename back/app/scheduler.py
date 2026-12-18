@@ -7,6 +7,7 @@ from sqlalchemy import select
 from .agent import start_run
 from .core import agent_paused, emit_event, main_conversation_id
 from .db import SessionLocal
+from .routes.push_hooks import push_notification
 from .models import Conversation, Message, Notification, Task, TaskRun
 
 MAX_FAILURES = 3
@@ -80,6 +81,7 @@ async def run_task(task_id: str, trigger: str = "schedule") -> str | None:
             if t.failures >= MAX_FAILURES and t.trigger_type != "manual":
                 t.enabled = False
                 s.add(Notification(title=f"Task disabled: {t.title}", body=f"{MAX_FAILURES} consecutive failures. Last: {error}", link="/tasks"))
+                push_notification(f"Task disabled: {t.title}", f"{MAX_FAILURES} consecutive failures. Last: {error}", "/tasks", "task-disabled")
         else:
             t.failures = 0
             t.status = "completed" if t.trigger_type in ("once", "manual", "event") else "pending"
@@ -87,7 +89,9 @@ async def run_task(task_id: str, trigger: str = "schedule") -> str | None:
                 if deliver == "main":  # the agent "messages you first" in the continuous thread
                     mid = await main_conversation_id(s)
                     s.add(Message(conversation_id=mid, role="assistant", text=f"**{title}**\n\n{output}", model_label="background"))
-                s.add(Notification(title=t.title, body=output[:1500], link="/chat" if deliver == "main" else f"/c/{tr.conversation_id}"))
+                link = "/chat" if deliver == "main" else f"/c/{tr.conversation_id}"
+                s.add(Notification(title=t.title, body=output[:1500], link=link))
+                push_notification(t.title, output[:300], link, "task")
         await s.commit()
     await emit_event("task", task_id, "task_run_end", {"run": tr.id, "error": error})
     return tr.id

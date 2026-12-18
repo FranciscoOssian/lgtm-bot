@@ -63,3 +63,9 @@
 ## Call polish (2026-12-16, evening)
 - Verified (mock + fake STT through the real handlers): the agent's own words arriving late are not taken as the user; a real utterance right after still works; Allow from the minimised pill answers the approval; the pill keeps its size while the agent talks. Back-end unit tests unchanged (23 + startup).
 - NOT verified: echo with real speakers and microphones (the guard is word-overlap based; headphones remain the reliable fix), the pop-out window (headless Chrome cannot open it).
+
+
+## Web Push notifications (2026-12-18)
+- Added: VAPID keygen + RFC 8291 aes128gcm encryption + VAPID JWT in `back/app/webpush.py` (httpx + cryptography only); `push_subscriptions` table; `/api/push/{config,subscribe,test}` routes; fan-out hooks at task finish/disable, `notify_user` and unattended approvals; `sw.js` push/notificationclick/pushsubscriptionchange handlers; Settings → Agent toggle with honest states and a test button; `setup.sh` generates/reuses VAPID keys; compose/env/README docs.
+- Verified: `pytest tests/test_push.py` (keygen, JWT, encryption decrypted as a browser does, send statuses incl. 410 and network error), `test_contract.py` (snapshot regenerated, 59 paths), existing backend unit tests (27 passed); startup against the real Postgres (Neon) created the table; push routes exercised end to end against the real app + DB (config → subscribe → devices → test send with a fake push service → unsubscribe); front `tsc`, `next build`, `npm run verify` (desktop + 390×844, light + dark; sw.js handlers and the settings toggle are asserted).
+- NOT verified: delivery to a real device/browser (no real push service call from here), iOS Safari installed-PWA behavior, real VAPID keys from Google/Apple/Mozilla endpoints, and the UI look of the new settings rows (screenshots not reviewed by eye in this session).

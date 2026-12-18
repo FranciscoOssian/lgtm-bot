@@ -322,6 +322,34 @@ class NotificationOut(BaseModel):
     read: bool
 
 
+# ----------------------------------------------------------------- web push
+class PushConfigOut(BaseModel):
+    enabled: bool = Field(description="True when VAPID keys are configured on the server")
+    public_key: str = Field("", description="VAPID public key for PushManager.subscribe (base64url). Never the private key.")
+    devices: int = Field(0, description="Active subscriptions stored on the server")
+
+
+class PushSubscribeIn(BaseModel):
+    endpoint: str = Field(max_length=2000)
+    keys: dict[str, str] = Field(description="p256dh and auth keys from PushSubscription.getKey()")
+    label: str = Field("", max_length=80, description="Device label shown in Settings")
+    user_agent: str = Field("", max_length=300)
+
+
+class PushSubscribeOut(BaseModel):
+    id: str
+    label: str
+    created_at: str
+    last_seen_at: str
+
+
+class PushTestResult(BaseModel):
+    sent: int = Field(0, description="Subscriptions that accepted the message")
+    failed: int = Field(0, description="Subscriptions that rejected it")
+    removed: int = Field(0, description="Subscriptions deactivated because the push service said they are gone (404/410)")
+    errors: list[str] = []
+
+
 # ----------------------------------------------------------------- MCP connectors
 class RegistryPublisher(BaseModel):
     name: str

@@ -683,6 +683,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/push/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Web Push availability, VAPID public key and device count */
+        get: operations["push_config_api_push_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/subscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register or refresh this device's push subscription */
+        post: operations["push_subscribe_api_push_subscribe_post"];
+        /** Remove a device subscription (by endpoint) */
+        delete: operations["push_unsubscribe_api_push_subscribe_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification to every active device */
+        post: operations["push_test_api_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{rid}/answers/{call_id}": {
         parameters: {
             query?: never;
@@ -1860,6 +1912,86 @@ export interface components {
             kind: "openai" | "anthropic";
             /** Name */
             name: string;
+        };
+        /** PushConfigOut */
+        PushConfigOut: {
+            /**
+             * Devices
+             * @description Active subscriptions stored on the server
+             * @default 0
+             */
+            devices?: number;
+            /**
+             * Enabled
+             * @description True when VAPID keys are configured on the server
+             */
+            enabled: boolean;
+            /**
+             * Public Key
+             * @description VAPID public key for PushManager.subscribe (base64url). Never the private key.
+             * @default
+             */
+            public_key?: string;
+        };
+        /** PushSubscribeIn */
+        PushSubscribeIn: {
+            /** Endpoint */
+            endpoint: string;
+            /**
+             * Keys
+             * @description p256dh and auth keys from PushSubscription.getKey()
+             */
+            keys: {
+                [key: string]: string;
+            };
+            /**
+             * Label
+             * @description Device label shown in Settings
+             * @default
+             */
+            label?: string;
+            /**
+             * User Agent
+             * @default
+             */
+            user_agent?: string;
+        };
+        /** PushSubscribeOut */
+        PushSubscribeOut: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Last Seen At */
+            last_seen_at: string;
+        };
+        /** PushTestResult */
+        PushTestResult: {
+            /**
+             * Errors
+             * @default []
+             */
+            errors?: string[];
+            /**
+             * Failed
+             * @description Subscriptions that rejected it
+             * @default 0
+             */
+            failed?: number;
+            /**
+             * Removed
+             * @description Subscriptions deactivated because the push service said they are gone (404/410)
+             * @default 0
+             */
+            removed?: number;
+            /**
+             * Sent
+             * @description Subscriptions that accepted the message
+             * @default 0
+             */
+            sent?: number;
         };
         /** QuestionRequest */
         QuestionRequest: {
@@ -4326,6 +4458,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_config_api_push_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfigOut"];
+                };
+            };
+        };
+    };
+    push_subscribe_api_push_subscribe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscribeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscribeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_unsubscribe_api_push_subscribe_delete: {
+        parameters: {
+            query: {
+                endpoint: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_test_api_push_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTestResult"];
                 };
             };
         };

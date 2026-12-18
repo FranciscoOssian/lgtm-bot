@@ -194,3 +194,18 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(Text, default="")
     link: Mapped[str | None] = mapped_column(String, nullable=True)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class PushSubscription(Base):
+    """A browser/device Web Push subscription. Keys are public (p256dh/auth) and never returned by the API."""
+    __tablename__ = "push_subscriptions"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
+    endpoint: Mapped[str] = mapped_column(Text, unique=True)
+    p256dh: Mapped[str] = mapped_column(String)
+    auth: Mapped[str] = mapped_column(String)
+    label: Mapped[str] = mapped_column(String, default="")
+    user_agent: Mapped[str] = mapped_column(String, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(TS, default=now)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)

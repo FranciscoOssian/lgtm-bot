@@ -1996,6 +1996,128 @@
         "title": "ProviderOut",
         "type": "object"
       },
+      "PushConfigOut": {
+        "properties": {
+          "devices": {
+            "default": 0,
+            "description": "Active subscriptions stored on the server",
+            "title": "Devices",
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "True when VAPID keys are configured on the server",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "public_key": {
+            "default": "",
+            "description": "VAPID public key for PushManager.subscribe (base64url). Never the private key.",
+            "title": "Public Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "PushConfigOut",
+        "type": "object"
+      },
+      "PushSubscribeIn": {
+        "properties": {
+          "endpoint": {
+            "maxLength": 2000,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "p256dh and auth keys from PushSubscription.getKey()",
+            "title": "Keys",
+            "type": "object"
+          },
+          "label": {
+            "default": "",
+            "description": "Device label shown in Settings",
+            "maxLength": 80,
+            "title": "Label",
+            "type": "string"
+          },
+          "user_agent": {
+            "default": "",
+            "maxLength": 300,
+            "title": "User Agent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "title": "PushSubscribeIn",
+        "type": "object"
+      },
+      "PushSubscribeOut": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "title": "Last Seen At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "created_at",
+          "last_seen_at"
+        ],
+        "title": "PushSubscribeOut",
+        "type": "object"
+      },
+      "PushTestResult": {
+        "properties": {
+          "errors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "failed": {
+            "default": 0,
+            "description": "Subscriptions that rejected it",
+            "title": "Failed",
+            "type": "integer"
+          },
+          "removed": {
+            "default": 0,
+            "description": "Subscriptions deactivated because the push service said they are gone (404/410)",
+            "title": "Removed",
+            "type": "integer"
+          },
+          "sent": {
+            "default": 0,
+            "description": "Subscriptions that accepted the message",
+            "title": "Sent",
+            "type": "integer"
+          }
+        },
+        "title": "PushTestResult",
+        "type": "object"
+      },
       "QuestionRequest": {
         "properties": {
           "i": {
@@ -6406,6 +6528,137 @@
           }
         ],
         "summary": "Model ids offered by the provider"
+      }
+    },
+    "/api/push/config": {
+      "get": {
+        "operationId": "push_config_api_push_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Web Push availability, VAPID public key and device count"
+      }
+    },
+    "/api/push/subscribe": {
+      "delete": {
+        "operationId": "push_unsubscribe_api_push_subscribe_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "endpoint",
+            "required": true,
+            "schema": {
+              "title": "Endpoint",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Remove a device subscription (by endpoint)"
+      },
+      "post": {
+        "operationId": "push_subscribe_api_push_subscribe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushSubscribeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushSubscribeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Register or refresh this device's push subscription"
+      }
+    },
+    "/api/push/test": {
+      "post": {
+        "operationId": "push_test_api_push_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Send a test notification to every active device"
       }
     },
     "/api/runs/{rid}/answers/{call_id}": {

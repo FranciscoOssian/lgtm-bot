@@ -379,6 +379,9 @@ async def run_tools(state: S, config) -> S:
                 PENDING[call["id"]] = {"id": call["id"], "run_id": run.id, "conversation_id": rc.conv_id, "name": name, "args": truncate(json.dumps(args), 1500),
                                        "unattended": run.headless, "ts": time.time()}
                 await run.emit({"type": "approval_request", "id": call["id"], "name": name, "args": args, "access": tool.access})
+                if run.headless:  # unattended runs wait in the Inbox: reach the user's phone even with the app closed
+                    from .routes.push_hooks import push_notification
+                    push_notification("Approval needed", f"{name}: {truncate(json.dumps(args), 180)}", "/", "approval")
                 if run.headless and rc.task_run_id:
                     async with SessionLocal() as s2:
                         tr = await s2.get(TaskRun, rc.task_run_id)

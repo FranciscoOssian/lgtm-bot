@@ -5,6 +5,7 @@ import Switch from "@/components/ui/Switch";
 import { api } from "@/lib/api";
 import { Err, msgOf, useGet } from "@/lib/ui";
 import { SetHead } from "../parts";
+import PushNotifications from "./notifications";
 
 export default function AgentSettings() {
   const agent = useGet("/api/config/agent");
@@ -24,6 +25,7 @@ export default function AgentSettings() {
         <Row icon="pause" title="Pause the agent" sub={agent.data?.paused ? "Nothing runs in the background" : "Scheduled and background work is running"} right={<Switch checked={!!agent.data?.paused} onChange={(v) => put({ paused: v })} label="Pause the agent" />} />
         <Row icon="moon" title="Dark mode" right={<Switch checked={dark} onChange={theme} label="Dark mode" />} />
       </Group>
+      <PushNotifications />
     </>
   );
 }

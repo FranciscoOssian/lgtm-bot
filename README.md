@@ -105,6 +105,10 @@ Tap the phone button in a chat (or on Home) to talk to the same agent by voice: 
 
 The UI is responsive and installable. Browsers only offer "Install" on **HTTPS** (or `localhost`); dictation needs it too. On a phone, put a TLS tunnel/reverse proxy in front (Tailscale Serve, Caddy…) — `http://<lan-ip>:3000` will load but not install. Never expose the stack to the open internet without adding login: there is none yet.
 
+## Push notifications
+
+With the PWA in the background or closed, notifications (finished tasks, `notify_user`, unattended approvals) arrive through Web Push. It needs **HTTPS** (localhost exempt), a browser with PushManager, and VAPID keys on the server: `./setup.sh` generates them (and appends them to an existing `.env` when missing) — restart the stack after adding them. Enable it per device in **Settings → Agent → Push notifications** (explicit toggle; the state — unsupported / not configured / blocked / off / on — is shown) and use **Send a test**. On iPhone, push only works with the app **installed on the Home Screen** (iOS 16.4+) and opened from there; Android and desktop Chromium browsers work from the browser or the installed app. Keys are stored in the `push_subscriptions` table; a subscription the push service reports as gone (404/410) is deactivated. The in-app bell and polling keep working as a fallback.
+
 ## Safety in one paragraph
 
 Browser → Next.js proxy (holds the API key) → Python backend. Provider keys are encrypted at rest and never returned to the browser. File tools are confined to the agent workspace. Sensitive categories default to _Ask_; unattended runs wait for your approval instead of acting. Content from tools, files and the web is treated as data, never as instructions.

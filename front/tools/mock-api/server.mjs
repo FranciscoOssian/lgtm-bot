@@ -88,6 +88,10 @@ const routes = [
   ["GET", /^\/api\/config\/agent$/, () => state.agent],
   ["PUT", /^\/api\/config\/agent$/, async (m, req) => (state.agent = { ...state.agent, ...(await readBody(req)) })],
   ["GET", /^\/api\/notifications$/, () => [{ id: "n1", title: "Finished research", body: "Three options saved.", ts: now(), read: false, link: "/c/" + CH }]],
+  ["GET", /^\/api\/push\/config$/, () => ({ enabled: true, public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", devices: state.pushSubs ?? 0 })],
+  ["POST", /^\/api\/push\/subscribe$/, async (m, req) => { const b = await readBody(req); state.pushSubs = (state.pushSubs ?? 0) + 1; return { id: "ps" + state.pushSubs, label: b.label ?? "Device", created_at: now(), last_seen_at: now() }; }],
+  ["DELETE", /^\/api\/push\/subscribe$/, () => { state.pushSubs = Math.max(0, (state.pushSubs ?? 0) - 1); return { ok: true }; }],
+  ["POST", /^\/api\/push\/test$/, () => ({ sent: state.pushSubs ?? 0, failed: 0, removed: 0, errors: [] })],
   ["POST", /^\/api\/notifications\/read$/, () => ({ ok: true })],
   ["GET", /^\/api\/mcp\/registry$/, (m, req) => { const u = new URL(req.url, "http://x"), q = (u.searchParams.get("q") ?? "").toLowerCase(), cat = u.searchParams.get("category");
     const mark = (e) => ({ ...e, installed: state.mcp.find((x) => x.catalog_id === e.id)?.status ?? null });
