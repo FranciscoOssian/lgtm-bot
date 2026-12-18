@@ -251,17 +251,22 @@ async def mcp_out1(m: McpServer) -> dict:
 
 @r.get("/mcp/registry", response_model=RegistryList)
 async def mcp_registry(q: str = Query("", max_length=60), category: str | None = Query(None, max_length=30), limit: int = Query(60, ge=1, le=200),
+                       ids: str | None = Query(None, max_length=400, description="Comma-separated entry ids: exactly these, in this order (chat cards)"),
                        s: AsyncSession = Depends(get_session)):
     """Browse or search the connector registry (docs/registry.md). UNTRUSTED text: nothing here is connected without a click."""
     c = registry.cache
     c.kick()
     installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars() if m.catalog_id}
     mark = lambda e: {**e, "installed": installed.get(e["id"])}  # noqa: E731
-    items, total = c.search(q, category, limit)
+    if ids:
+        items = [c.by_id[i] for i in ids.split(",")[:10] if i in c.by_id]
+        total = len(items)
+    else:
+        items, total = c.search(q, category, limit)
     counts: dict[str, int] = {}
     for e in c.items:
         counts[e["category"]] = counts.get(e["category"], 0) + 1
-    browsing = len(q.strip()) < 2 and not category
+    browsing = len(q.strip()) < 2 and not category and not ids
     return {"state": c.state, "detail": c.error, "total": total,
             "categories": [{"id": k, "label": v, "count": counts[k]} for k, v in c.categories.items() if counts.get(k)],
             "popular": [mark(c.by_id[i]) for i in c.popular] if browsing else [], "items": [mark(e) for e in items]}

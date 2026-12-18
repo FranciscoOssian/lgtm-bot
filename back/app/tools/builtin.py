@@ -326,6 +326,21 @@ async def mcp_load_tools(a, ctx):
     return f"loaded {len(names)} tools from {slug}: {', '.join(names)}. They are now callable as mcp__{slug}__<name>."
 
 
+async def suggest_connector(a, ctx):
+    """Show a connect card in the chat for an app that isn't connected. The search runs here; the model only sends a few words and
+    gets a few words back, so the catalog never enters the context."""
+    import json
+    from .. import registry
+    need = str(a.get("need") or "")[:60].strip()
+    items, _ = registry.cache.search(need, None, 3) if len(need) >= 2 else ([], 0)
+    taken = {s["name"].lower() for s in ctx.mcp_servers.values()}
+    items = [e for e in items if e["name"].lower() not in taken]
+    if not items:
+        return f"No connector for '{need}' in the registry. Say so in one line; the user can add one by URL in Connectors."
+    card = [{"id": e["id"], "name": e["name"], "official": e["official"], "signin": e["connect"]["auth"] == "oauth"} for e in items]
+    return json.dumps({"card": card, "note": "A card with a Connect button is now under your reply. Mention it in one short line, without describing menus. When the user connects, they will tell you; then continue the task."}, ensure_ascii=False)
+
+
 BUILTIN: list[Tool] = [
     Tool("read_file", "Read a text file from the workspace with line numbers.", obj({"path": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, ["path"]), read_file, "read"),
     Tool("write_file", "Create or overwrite a file in the workspace.", obj({"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]), write_file, "write"),
@@ -348,6 +363,7 @@ BUILTIN: list[Tool] = [
     Tool("end_call", "Hang up the current voice call. ONLY after the user explicitly said yes to ending it in their latest turn.", obj({"reason": {"type": "string"}}, ["reason"]), end_call, "internal"),
     Tool("ask_user", "Ask the user ONE clarifying question with 2-4 short options when the request is ambiguous and a wrong guess is costly. Not available in unattended runs.", obj({"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}}, ["question"]), ask_user_placeholder, "internal"),
     Tool("follow_up", "Wake yourself up later to revisit something (5 minutes to 7 days). The result is posted to the user's main thread.", obj({"in_minutes": {"type": "integer"}, "note": {"type": "string"}}, ["in_minutes", "note"]), follow_up, "internal"),
+    Tool("suggest_connector", "The user needs an app that isn't connected (e.g. 'Notion', 'Gmail', 'calendar'): show a card in the chat so they can connect it without leaving. need = the app's name, or what it should do.", obj({"need": {"type": "string"}}, ["need"]), suggest_connector, "internal"),
     Tool("mcp_load_tools", "Activate the tools of a connected MCP integration (listed in the system prompt) so you can call them.", obj({"server": {"type": "string"}}, ["server"]), mcp_load_tools, "internal"),
 ]
 

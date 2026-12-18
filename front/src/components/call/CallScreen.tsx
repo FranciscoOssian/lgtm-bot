@@ -25,7 +25,9 @@ export default function CallScreen({ convId, title, from, minimized, onMinimize,
   const [secs, setSecs] = useState(0), [pip, setPip] = useState<PipWin | null>(null);
   const scroller = useRef<HTMLDivElement>(null), stick = useRef(true), drag = useDragControls(), bounds = useRef<HTMLDivElement>(null);
   useEffect(() => { const t = setInterval(() => setSecs((s) => s + 1), 1000); return () => clearInterval(t); }, []);
-  useEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [c.lines.length, c.ask, minimized]);
+  useEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [c.lines.length, c.ask]);
+  // opening the call again always lands on the stage, wherever the history was left scrolled
+  useEffect(() => { if (minimized) return; stick.current = true; const f = requestAnimationFrame(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }); return () => cancelAnimationFrame(f); }, [minimized]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !minimized) onMinimize(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [minimized, onMinimize]);
 
   // phones: system media controls (lock screen / notification shade) while the call runs

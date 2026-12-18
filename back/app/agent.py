@@ -239,6 +239,7 @@ async def build_system(s, conv: Conversation, user_text: str, rules: dict, mcp: 
         parts.append(f"\n<conversation_summary>\n{conv.summary}\n</conversation_summary>")
     if conv.todos:
         parts.append("\n<todos>\n" + "\n".join(f"- [{t['status']}] {t['content']}" for t in conv.todos) + "\n</todos>")
+    parts.append("\nIf a request needs an app that isn't connected below, call suggest_connector(need): the user connects it right in the chat. Never send them to a settings menu.")
     if mcp:
         parts.append("\nConnected integrations (call mcp_load_tools(server) before using one):\n" + "\n".join(f"- {k}: {v['description'][:120] or v['name']} ({len(v['tools_cache'])} tools)" for k, v in mcp.items()))
     if should_retrieve(user_text):

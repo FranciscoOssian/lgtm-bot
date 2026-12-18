@@ -25,6 +25,7 @@ const REGISTRY = [
 const CATS = { files: "Files & docs", notes: "Notes & knowledge", tasks: "Tasks & projects", dev: "Developer", web: "Web & search", docs: "Reference docs", other: "Other" };
 const POPULAR = ["google-drive", "notion", "github", "fetch", "deepwiki", "playwright"];
 const state = {
+  cardRuns: {},
   registryUrl: "https://gist.githubusercontent.com/demo/raw/registry.json",
   convs: [{ id: CH, kind: "channel", title: "Job search", pinned: false, model_config_id: null, updated_at: now(), todos: [] }],
   messages: { [MAIN]: [], [CH]: [
@@ -81,7 +82,7 @@ const routes = [
   ["POST", /^\/api\/conversations$/, async (m, req) => { const b = await readBody(req); if (b.purpose === "task") { const d = { id: "draft-" + Date.now(), kind: "draft", title: "Task draft", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.drafts[d.id] = d; state.messages[d.id] = []; return d; }
     const c = { id: "ch-" + (state.convs.length + 1), kind: "channel", title: b.title ?? "New channel", pinned: false, model_config_id: null, updated_at: now(), todos: [] }; state.convs.push(c); state.messages[c.id] = []; return c; }],
   ["DELETE", /^\/api\/conversations\/([^/]+)$/, (m) => { delete state.drafts[m[1]]; state.deletedDrafts = (state.deletedDrafts ?? 0) + (m[1].startsWith("draft-") ? 1 : 0); state.convs = state.convs.filter((c) => c.id !== m[1]); return { ok: true }; }],
-  ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, async (m, req) => { const b = await readBody(req); (state.messages[m[1]] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() }); const rid = "run-" + Date.now(); state.runs[rid] = m[1]; if (b.mode === "call") state.callRuns[rid] = b.text; else if (/approve/i.test(b.text)) state.askRuns[rid] = true; return { run_id: rid, conversation_id: m[1] }; }],
+  ["POST", /^\/api\/conversations\/([^/]+)\/messages$/, async (m, req) => { const b = await readBody(req); (state.messages[m[1]] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() }); const rid = "run-" + Date.now(); state.runs[rid] = m[1]; if (b.mode === "call") state.callRuns[rid] = b.text; else if (/approve/i.test(b.text)) state.askRuns[rid] = true; else if (/notion/i.test(b.text) && !/connected/i.test(b.text)) state.cardRuns[rid] = true; return { run_id: rid, conversation_id: m[1] }; }],
   ["GET", /^\/api\/config\/rules$/, () => state.rules],
   ["PUT", /^\/api\/config\/rules$/, async (m, req) => (state.rules = await readBody(req))],
   ["GET", /^\/api\/config\/agent$/, () => state.agent],
@@ -90,7 +91,8 @@ const routes = [
   ["POST", /^\/api\/notifications\/read$/, () => ({ ok: true })],
   ["GET", /^\/api\/mcp\/registry$/, (m, req) => { const u = new URL(req.url, "http://x"), q = (u.searchParams.get("q") ?? "").toLowerCase(), cat = u.searchParams.get("category");
     const mark = (e) => ({ ...e, installed: state.mcp.find((x) => x.catalog_id === e.id)?.status ?? null });
-    let items = REGISTRY.filter((e) => !cat || e.category === cat); if (q.length >= 2) items = items.filter((e) => (e.name + " " + e.tagline + " " + e.tools.join(" ")).toLowerCase().includes(q));
+    const ids = u.searchParams.get("ids");
+    let items = ids ? ids.split(",").map((i) => REGISTRY.find((e) => e.id === i)).filter(Boolean) : REGISTRY.filter((e) => !cat || e.category === cat); if (!ids && q.length >= 2) items = items.filter((e) => (e.name + " " + e.tagline + " " + e.tools.join(" ")).toLowerCase().includes(q));
     const counts = {}; REGISTRY.forEach((e) => { counts[e.category] = (counts[e.category] ?? 0) + 1; });
     return { state: "ready", detail: null, total: items.length, categories: Object.entries(CATS).filter(([k]) => counts[k]).map(([id, label]) => ({ id, label, count: counts[id] })),
       popular: q.length < 2 && !cat ? POPULAR.map((i) => mark(REGISTRY.find((e) => e.id === i))) : [], items: items.map(mark) }; }],
@@ -171,6 +173,17 @@ const routes = [
         { type: "usage", message_id: mid + "b", input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 }, { type: "done", stop_reason: "completed" }]);
       state.messages[cid].push({ id: mid, role: "assistant", text: "", reasoning: "", tool_calls: [{ ...call, result: "scheduled", is_error: false }], attachments: [], created_at: now(), model: state.models[0].label, usage: { input: 300, output: 40, cached: 0, cost: 0, duration_ms: 100 } },
         { id: mid + "b", role: "assistant", text: dt.reply, reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: state.models[0].label, usage: { input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 } });
+      return "STREAM";
+    }
+    if (state.cardRuns[m[1]]) { // the agent needs an app that isn't connected: a connect card in the chat
+      delete state.cardRuns[m[1]];
+      const cid = state.runs[m[1]] ?? MAIN, mid = "k" + Date.now(), call = { id: "sg" + mid, name: "suggest_connector", args: { need: "Notion" } };
+      const result = JSON.stringify({ card: [{ id: "notion", name: "Notion", official: true, signin: true }], note: "card shown" }), t = "Notion isn't connected yet. Sign in on the card below and I'll carry on.";
+      sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: mid, model: "demo" }, { type: "tool_call", ...call }, { type: "tool_result", id: call.id, result, is_error: false, duration_ms: 2 },
+        { type: "usage", message_id: mid, input: 200, output: 20, cached: 0, cost: 0, duration_ms: 100 }, { type: "assistant_start", message_id: mid + "b", model: "demo" }, { type: "text_delta", delta: t },
+        { type: "usage", message_id: mid + "b", input: 220, output: 20, cached: 0, cost: 0, duration_ms: 100 }, { type: "done", stop_reason: "completed" }]);
+      (state.messages[cid] ??= []).push({ id: mid, role: "assistant", text: "", reasoning: "", tool_calls: [{ ...call, result, is_error: false }], attachments: [], created_at: now(), model: "demo", usage: { input: 200, output: 20, cached: 0, cost: 0, duration_ms: 100 } },
+        { id: mid + "b", role: "assistant", text: t, reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: "demo", usage: { input: 220, output: 20, cached: 0, cost: 0, duration_ms: 100 } });
       return "STREAM";
     }
     if (state.askRuns[m[1]]) { // a run that stops for approval and continues after the user answers

@@ -7,6 +7,7 @@ import { Group, Row, Section } from "@/components/ui/List";
 import Tile from "@/components/ui/Tile";
 import { api, S } from "@/lib/api";
 import { signIn } from "@/lib/oauth/signin";
+import { addConnector } from "./actions";
 import { Err, useGet } from "@/lib/ui";
 import ConnectSheet, { Seal, Submit } from "./ConnectSheet";
 import RegistrySheet from "./RegistrySheet";
@@ -75,14 +76,7 @@ export default function Connectors() {
     : reg.state === "loading" && !reg.items.length ? <div className="xempty"><Icon n="spin" spin /><span>Downloading the connector list…</span></div> : null;
 
   const submit = async (s: Submit) => {
-    const http = s.launch.transport === "http";
-    const created = await api.post("/api/mcp/servers", { json: { slug: s.slug, name: s.name, description: s.description.slice(0, 300), transport: s.launch.transport, command: http ? null : s.launch.command, args: http ? [] : s.launch.args, url: http ? s.launch.url : null, env: s.env, catalog_id: s.catalogId ?? null } as S["McpIn"] });
-    if (s.oauth) {   // leaves the app for the service's sign-in page; /oauth/callback connects it on the way back
-      try { await signIn(created, s.oauth); } catch (e) { await api.delete("/api/mcp/servers/{mid}", { path: { mid: created.id } }).catch(() => {}); throw e; }
-      return;
-    }
-    const r = await api.post("/api/mcp/servers/{mid}/connect", { path: { mid: created.id } });
-    if (r.status === "error") { await api.delete("/api/mcp/servers/{mid}", { path: { mid: created.id } }).catch(() => {}); throw new Error(r.last_error ?? "Couldn't connect"); }
+    if (!(await addConnector(s))) return;   // null = leaving for the service's sign-in page
     setAdding(null); setQ(""); srv.reload(); setRetry((n) => n + 1);
   };
   const actions: ServerActions = {

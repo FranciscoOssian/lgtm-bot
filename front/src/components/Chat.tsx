@@ -1,4 +1,5 @@
 "use client";
+import { takeResume } from "@/lib/oauth/signin";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, runStreamUrl, tz } from "@/lib/api";
@@ -108,6 +109,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
       setConv(c); setMsgs(c.messages.map(toMsg)); setModelId(c.model_config_id ?? ""); setTodos(c.todos ?? []);
       if (c.active_run_id) attach(c.active_run_id, id);
       else if (autoSend && !autoSent.current && c.messages.length === 0) { autoSent.current = true; sendRef.current?.(autoSend); }
+      else { const r = takeResume(window.location.pathname); if (r) sendRef.current?.(r); }   // back from a sign-in started on a connect card
     }).catch((e) => setError(msgOf(e)));
     return () => abortRef.current?.abort();
   }, [id, attach]);
@@ -232,7 +234,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
                 <div className="pre">{g.user.text}</div>
               </div></motion.div>
             ) : (
-              <Turn key={g.rounds[0].id} rounds={g.rounds} live={running && gi === groups.length - 1} last={gi === groups.length - 1} onApprove={approve}
+              <Turn key={g.rounds[0].id} rounds={g.rounds} live={running && gi === groups.length - 1} last={gi === groups.length - 1} onApprove={approve} onSend={(t) => sendRef.current?.(t)}
                 onRetry={id && !running ? regenerate : undefined} onContinue={!running ? () => send("Continue from where you stopped, then give me the final answer.") : undefined} />
             ))}
             {showThinking && <Turn rounds={[]} live last onApprove={approve} />}

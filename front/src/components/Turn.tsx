@@ -7,6 +7,7 @@ import Icon from "./Icons";
 import Decide from "./Decide";
 import Markdown from "./Markdown";
 import { kindOf, stateOf, target } from "./steps";
+import ConnectorCard, { cardIds } from "./ConnectorCard";
 import Spinner, { DrawCheck, useElapsed } from "./ui/Spinner";
 
 type Decision = "allow" | "allow_session" | "deny";
@@ -68,8 +69,8 @@ function Ask({ call, onApprove }: { call: ToolCall; onApprove: (id: string, d: D
  * The work is one line: a trail of step nodes that grows while it works. Tap it for the steps, tap a step for its detail.
  * Anything that needs you is a separate card under it, never inside a fold.
  */
-export default function Turn({ rounds, live, last, onApprove, onRetry, onContinue }: {
-  rounds: Msg[]; live: boolean; last: boolean; onApprove: (id: string, d: Decision) => void; onRetry?: () => void; onContinue?: () => void;
+export default function Turn({ rounds, live, last, onApprove, onRetry, onContinue, onSend }: {
+  rounds: Msg[]; live: boolean; last: boolean; onApprove: (id: string, d: Decision) => void; onRetry?: () => void; onContinue?: () => void; onSend?: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false), [why, setWhy] = useState(false);
   const calls: ToolCall[] = rounds.flatMap((r) => r.tool_calls);
@@ -81,6 +82,7 @@ export default function Turn({ rounds, live, last, onApprove, onRetry, onContinu
     ...r.tool_calls.map((c) => ({ key: c.id, kind: "tool" as const, icon: kindOf(c).icon, state: stateOf(c), text: `${kindOf(c).verb} ${target(c)}`.trim(), call: c })),
   ]);
   const asks = calls.filter((c) => c.awaiting);
+  const cards = calls.filter((c) => c.name === "suggest_connector" && !c.is_error).map((c) => ({ id: c.id, ids: cardIds(c.result) })).filter((c) => c.ids.length);
   const failed = calls.filter((c) => c.is_error).length;
   const secs = useElapsed(live);
   const stop = !live ? (end?.usage?.stop ?? (answer ? null : rounds.some((r) => (r.usage?.input ?? 0) > 0) ? "no_reply" : null)) : null;
@@ -117,6 +119,7 @@ export default function Turn({ rounds, live, last, onApprove, onRetry, onContinu
       )}
       <AnimatePresence>{asks.map((c) => <Ask key={c.id} call={c} onApprove={onApprove} />)}</AnimatePresence>
       {answer && <Markdown text={answer.text} />}
+      {cards.map((c) => <ConnectorCard key={c.id} ids={c.ids} onConnected={(name) => last && onSend?.(`Connected ${name}. Go on.`)} />)}
       {stop && STOP[stop] && (
         <div className="xstop" role="status">
           <button className="why" onClick={() => setWhy(!why)} disabled={!end?.usage?.stop_detail} aria-expanded={why}><Icon n={STOP[stop].icon} size={16} /><span>{STOP[stop].title}</span>{end?.usage?.stop_detail && <Icon n="down" size={14} />}</button>

@@ -132,6 +132,20 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.waitForSelector(".xrow:has-text('Notion')", { timeout: 5000 }).catch(() => fail(`${name}: signed-in connector not in the list`));
       await page.click(".xrow:has-text('Notion') .xhit").catch(() => {}); await page.waitForTimeout(450);
       await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Notion')").catch(() => {}); await page.waitForTimeout(450);
+      // in the chat: the agent needs Notion -> card -> sign in -> back in the same chat, which tells the agent to go on
+      await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+      await page.fill("textarea", "read my notion pages"); await page.keyboard.press("Enter");
+      await page.waitForSelector(".xconn button[aria-label='Connect Notion']", { timeout: 6000 }).catch(() => fail(`${name}: no connect card in the chat`));
+      await page.screenshot({ path: `${OUT}${name}-chat-connect-card.png` });
+      await page.click(".xconn button[aria-label='Connect Notion']").catch(() => {}); await page.waitForTimeout(500);
+      await page.click("[role=dialog] button[type=submit]:has-text('Sign in')").catch(() => fail(`${name}: card sheet has no Sign in`));
+      await page.waitForURL("**/c/ch-1", { timeout: 8000 }).catch(() => fail(`${name}: sign-in from the chat did not come back to the chat`));
+      await page.waitForSelector(".umsg:has-text('Connected Notion'), .pre:has-text('Connected Notion')", { timeout: 6000 }).catch(() => fail(`${name}: chat did not tell the agent the app is connected`));
+      await page.waitForSelector(".xconn-ok", { timeout: 6000 }).catch(() => fail(`${name}: card does not show Connected after sign-in`));
+      await page.screenshot({ path: `${OUT}${name}-chat-connect-done.png` });
+      await page.goto(BASE + "/connectors", { waitUntil: "networkidle" });
+      await page.click(".xrow:has-text('Notion') .xhit").catch(() => {}); await page.waitForTimeout(450);
+      await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Notion')").catch(() => {}); await page.waitForTimeout(450);
       await page.click("button[aria-label='Connector list source']").catch(() => fail(`${name}: no Registry button`)); await page.waitForTimeout(500);
       if (!(await page.locator("[role=dialog] input[inputmode=url]").count())) fail(`${name}: registry sheet has no URL field`);
       await page.screenshot({ path: `${OUT}${name}-connectors-registry.png` }); await dialogScrolls(page, `${name} registry sheet`);
@@ -215,8 +229,8 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         if (Math.abs(w1 - w0) > 2 || !fits) fail(`${name}: the pill changes size or pushes its buttons out while it talks (${w0} → ${w1})`); }
       await page.click(".xpill .mid"); await page.waitForSelector(".xcall", { timeout: 3000 }); await page.waitForTimeout(500);
       await page.waitForFunction(() => window.__call.phase() === "listening", null, { timeout: 8000 }).catch(() => {});
-      { const h = await page.evaluate(() => { const s = document.querySelector(".xcall-scroll"), st = document.querySelector(".xcall-stage").getBoundingClientRect(); return { hist: document.querySelectorAll(".xcall-hist li").length, scroll: s.scrollHeight > s.clientHeight, stage: st.bottom <= innerHeight + 1 && st.top >= -1, sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
-        if (h.hist < 4 || !h.scroll) fail(`${name}: call history is not kept above the stage (${JSON.stringify(h)})`); if (!h.stage) fail(`${name}: call stage is not fully on screen`); if (!h.sw) fail(`${name}: call screen overflows sideways`); }
+      { const h = await page.evaluate(() => { const s = document.querySelector(".xcall-scroll"), st = document.querySelector(".xcall-stage").getBoundingClientRect(); return { hist: document.querySelectorAll(".xcall-hist li").length, scroll: s.scrollHeight > s.clientHeight, stage: st.bottom <= innerHeight + 1 && st.top >= -1, st: [Math.round(st.top), Math.round(st.bottom), innerHeight], sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
+        if (h.hist < 4 || !h.scroll) fail(`${name}: call history is not kept above the stage (${JSON.stringify(h)})`); if (!h.stage) fail(`${name}: call stage is not fully on screen ${JSON.stringify(h.st)}`); if (!h.sw) fail(`${name}: call screen overflows sideways`); }
       { const order = await page.evaluate(() => [...document.querySelectorAll(".xcall-hist li")].map((l) => l.textContent));
         const i1 = order.findIndex((x) => x.includes("Vou publicar")), i2 = order.findIndex((x) => x.startsWith("Declined"));
         if (i1 < 0 || i2 < 0 || i1 > i2) fail(`${name}: call history is out of order (what it said should come before the decision)`); }

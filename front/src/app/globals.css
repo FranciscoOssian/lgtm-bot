@@ -294,3 +294,8 @@ summary{cursor:pointer}details>summary{margin:6px 0}
 .oa-wrap{min-height:70dvh;display:grid;place-items:center;text-align:center;padding:24px}
 .oa-card{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:420px}
 .oa-card h1{font-size:24px;line-height:1.2}
+/* connect card in the chat (suggest_connector) */
+.xconn{display:flex;flex-direction:column;gap:2px;background:var(--card);border-radius:var(--r-lg);padding:6px;margin:6px 0 10px;max-width:520px}
+.xconn-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:var(--r-md)}
+.xconn-row .xmain{flex:1;min-width:0;display:flex;flex-direction:column}
+.xconn-ok{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ok)}

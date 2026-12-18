@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import Icon from "@/components/Icons";
 import Tile from "@/components/ui/Tile";
 import { api } from "@/lib/api";
-import { pending } from "@/lib/oauth/signin";
+import { pending, queueResume } from "@/lib/oauth/signin";
 
 /** The service sends the browser here after sign-in. Hand the code to the back-end (through the proxy), then go back to where you were. */
 export default function OAuthCallback() {
@@ -24,6 +24,7 @@ export default function OAuthCallback() {
       .then((s) => {
         const ok = s.status === "connected";
         setSt({ phase: ok ? "ok" : "err", name: s.name, back, text: ok ? `${s.name} is connected · ${s.tools.length === 1 ? "1 tool" : s.tools.length + " tools"}` : s.last_error ?? "Signed in, but couldn't connect." });
+        if (ok && p?.resume) queueResume(back, p.resume);
         if (ok) setTimeout(() => router.replace(back), 1400);
       })
       .catch((e) => setSt({ phase: "err", name, back, text: e instanceof Error ? e.message : String(e) }));

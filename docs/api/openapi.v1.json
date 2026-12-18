@@ -5250,6 +5250,25 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "Comma-separated entry ids: exactly these, in this order (chat cards)",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 400,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated entry ids: exactly these, in this order (chat cards)",
+              "title": "Ids"
+            }
           }
         ],
         "responses": {

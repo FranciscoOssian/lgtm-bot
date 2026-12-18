@@ -3532,6 +3532,8 @@ export interface operations {
                 q?: string;
                 category?: string | null;
                 limit?: number;
+                /** @description Comma-separated entry ids: exactly these, in this order (chat cards) */
+                ids?: string | null;
             };
             header?: never;
             path?: never;

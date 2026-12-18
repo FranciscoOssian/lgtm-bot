@@ -60,3 +60,19 @@ def test_download_saves_copy_and_failure_keeps_list(tmp_path):
     assert r.items and r.items[0]["id"] == "drive"                                          # a bad file never replaces a good list
     assert not asyncio.run(r.refresh("https://gist.example/down")) and r.error == "HTTP 503" and r.items
     assert Registry(file=f).items[0]["id"] == "drive"                                       # the copy on disk survives a restart
+
+
+def test_suggest_connector_tool(tmp_path, monkeypatch):
+    """The agent sends a few words, gets a few words back; the card lists up to 3 matches, skipping what is already connected."""
+    from app import registry as regmod
+    from app.tools.builtin import suggest_connector
+    f = tmp_path / "registry.json"
+    f.write_text(json.dumps(reg(ent("notion", "Notion"), ent("notion-sync", "Notion Sync", official=False), ent("gmail", "Gmail", cat="mail"))))
+    monkeypatch.setattr(regmod, "cache", Registry(file=f))
+
+    class Ctx:
+        mcp_servers = {"gm": {"name": "Gmail"}}
+    out = json.loads(asyncio.run(suggest_connector({"need": "notion"}, Ctx())))
+    assert [c["id"] for c in out["card"]] == ["notion", "notion-sync"] and out["card"][0]["official"] and out["card"][0]["signin"]
+    assert "No connector" in asyncio.run(suggest_connector({"need": "gmail"}, Ctx()))      # already connected -> nothing to suggest
+    assert "No connector" in asyncio.run(suggest_connector({"need": "zzz"}, Ctx()))

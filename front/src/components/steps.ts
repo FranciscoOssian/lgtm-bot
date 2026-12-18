@@ -7,7 +7,7 @@ export const KIND: Record<string, { icon: string; verb: string }> = {
   search_memory: { icon: "brain", verb: "Recall" }, save_memory: { icon: "brain", verb: "Remember" }, update_memory: { icon: "brain", verb: "Update memory" }, invalidate_memory: { icon: "brain", verb: "Forget" },
   search_conversations: { icon: "history", verb: "Search past chats for" }, notify_user: { icon: "bell", verb: "Notify you" }, schedule_task: { icon: "calclock", verb: "Schedule" },
   list_tasks: { icon: "calclock", verb: "Check your tasks" }, update_task: { icon: "calclock", verb: "Change task" }, delete_task: { icon: "calclock", verb: "Delete task" },
-  follow_up: { icon: "timer", verb: "Come back to this" }, mcp_load_tools: { icon: "plug", verb: "Connect" }, ask_user: { icon: "msg", verb: "Ask you" },
+  follow_up: { icon: "timer", verb: "Come back to this" }, mcp_load_tools: { icon: "plug", verb: "Connect" }, suggest_connector: { icon: "plug", verb: "Suggest connecting" }, ask_user: { icon: "msg", verb: "Ask you" },
 };
 export const kindOf = (c: ToolCall) => KIND[c.name] ?? (c.name.startsWith("mcp__") ? { icon: "plug", verb: c.name.replace(/^mcp__/, "").replace("__", " · ") } : { icon: "tool", verb: c.name.replaceAll("_", " ") });
 
