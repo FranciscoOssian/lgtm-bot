@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # deploy.sh — build lgtm-bot here, send images + .env to the VM, restart the stack there.
-#   ./deploy/deploy.sh INSTANCE [-z ZONE]
+#   ./deploy/deploy.sh INSTANCE [-z ZONE] [-u USER]
 set -euo pipefail
 
-ZONE="" INSTANCE=""
+ZONE="" USER_NAME="" INSTANCE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -z) ZONE="$2"; shift 2;;
+    -u) USER_NAME="$2"; shift 2;;
     -h|--help) sed -n '2,3p' "$0"; exit 0;;
     *) INSTANCE="$1"; shift;;
   esac
@@ -24,7 +25,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [ -n "$ZONE" ] || ZONE="$(gcloud compute instances list --filter="name=($INSTANCE)" --format='value(zone.basename())' | head -n1)"
 [ -n "$ZONE" ] || die "instance $INSTANCE not found (or pass -z)"
 
-vm() { gcloud compute ssh "$INSTANCE" --zone "$ZONE" --command "$1"; }
+TARGET="${USER_NAME:+$USER_NAME@}$INSTANCE"
+vm() { gcloud compute ssh "$TARGET" --zone "$ZONE" --command "$1"; }
 
 TAG="$(git -C "$REPO" rev-parse --short=7 HEAD)"
 [ -z "$(git -C "$REPO" status --porcelain)" ] || TAG="$TAG-dirty"
@@ -44,7 +46,7 @@ tar -czf "$WORK/lgtm-bot-$TAG.tar.gz" -C "$WORK" images.tar.gz docker-compose.ym
 
 log "Sending to $INSTANCE:~/lgtm-bot"
 vm "mkdir -p ~/lgtm-bot"
-gcloud compute scp "$WORK/lgtm-bot-$TAG.tar.gz" "$INSTANCE:lgtm-bot/lgtm-bot-$TAG.tar.gz" --zone "$ZONE"
+gcloud compute scp "$WORK/lgtm-bot-$TAG.tar.gz" "$TARGET:lgtm-bot/lgtm-bot-$TAG.tar.gz" --zone "$ZONE"
 
 log "Unpacking"
 vm "cd ~/lgtm-bot && tar -xzf lgtm-bot-$TAG.tar.gz"
