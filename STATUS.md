@@ -38,7 +38,7 @@
 
 ## Polish fixes after the owner's screen recording (2026-12-16)
 - Found: the "Check that it works" icon became a *static* loader (the tile never animated it, and the reduced-motion rule froze every animation); sheet bodies could not scroll (flex child without `min-height:0`), so opening "Limits and prices" clipped fields; chip rows overflowed with no hint and no wheel scrolling.
-- Fixed system-wide (Spinner, Tile, Sheet, Chips, API timeout) and guarded by new smoke checks: spinner must be moving (normal and reduced motion), elapsed seconds after 3 s, every opened dialog must fit or scroll, an opened disclosure must come into view, wheel scrolls overflowing chips. Verified: `tsc`, `next build`, `npm run verify` green. Not verified: on the owner's Fedora/GNOME setup itself.
+- Fixed system-wide (Spinner, Tile, Sheet, Chips, API timeout) and guarded by new smoke checks: spinner must be moving (normal and reduced motion), elapsed seconds after 3 s, every opened dialog must fit or scroll, an opened disclosure must come into view, wheel scrolls overflowing chips. Verified: `tsc`, `next build`, `npm run verify` green. Not verified: on the owner's own desktop setup.
 
 ## Second review fixes (2026-12-16, afternoon)
 - Fixed: blank gaps in the chat (empty/HTML-only rounds; work now grouped per turn); composer now shrinks back after sending; runs that end without an answer say why (also after reload); model sheet fits on desktop and scrolls with a real wheel on mobile; Activity no longer an endless chain.
@@ -71,7 +71,12 @@
 - NOT verified: delivery to a real device/browser (no real push service call from here), iOS Safari installed-PWA behavior, real VAPID keys from Google/Apple/Mozilla endpoints, and the UI look of the new settings rows (screenshots not reviewed by eye in this session).
 
 ## Deploy to a GCP VM (2026-12-18)
-- Added: `deploy/deploy.sh` (gcloud only: instance list + pick, build, `gcloud compute scp` of the compose, `.env` creation on the VM, `docker save | gcloud compute ssh ... docker load`, `up -d --remove-orphans`, filtered prune of `lgtm-bot-*`), `deploy/README.md`, root `docker-compose.yml` gains `image:` + `build:`.
+- Added: `deploy/deploy.sh` (~100 lines, gcloud only: build, `gcloud compute scp` of the compose, `.env` creation on the VM only when missing, gzip'd `docker save | gcloud compute ssh ... docker load` of only the images the VM lacks, `up -d --remove-orphans`, prune of `lgtm-bot-*` keeping this build and the previous one), `deploy/README.md`, root `docker-compose.yml` gains `image:` + `build:`.
 - Removed: GitHub Actions workflow and GHCR registry mode (tried; SSH key setup was not worth it), SSH/scp key handling (gcloud manages the key).
-- Verified: `bash -n`, `--dry-run` with a fake gcloud (instance list, pick, build command, scp, env, load, up, prune), `docker compose config`.
+- Verified (fake `gcloud`/`docker` that run the "remote" side locally): new VM, second deploy keeps `.env`/`SECRET_KEY`, front-only change skips the back image, prune, `$` in `DATABASE_URL`, ssh failure aborts without touching `.env`.
 - NOT verified: a real `gcloud compute ssh`/`scp` run against the e2-micro and a real `docker compose build` of the full back image in this session.
+
+## Web Push fix (2026-12-19)
+- Bug: `encrypt_payload` put the delimiter byte before the data (RFC 8188 §2 says after), so browsers could not decrypt any push. The test had the same mistake. Fixed; verified against `http_ece`.
+- Also: a malformed subscription no longer aborts the whole fan-out (and `/push/test`); re-sync from the page no longer renames the device to "Device"; fire-and-forget push tasks are kept referenced; one `notify()` (`app/notify.py`) creates the in-app row and the push at all three sites.
+- NOT verified on a real device: delivery through FCM/Apple. Test with Settings → Agent → Push notifications → Send a test.

@@ -1,4 +1,4 @@
-# One command: ./setup.sh && docker compose up -d --build     (Fedora/Podman: podman compose up -d --build)
+# One command: ./setup.sh && docker compose up -d --build     (Podman: podman compose up -d --build)
 # Everything listens on 127.0.0.1 only. Open http://localhost:3000
 services:
   db:

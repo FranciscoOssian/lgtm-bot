@@ -31,8 +31,8 @@ def decrypt_as_browser(body: bytes, priv, ua_pub: bytes, auth: bytes) -> bytes:
     cek = HKDF(hashes.SHA256(), 16, salt=salt, info=b"Content-Encoding: aes128gcm\x00").derive(ikm)
     nonce = HKDF(hashes.SHA256(), 12, salt=salt, info=b"Content-Encoding: nonce\x00").derive(ikm)
     pt = AESGCM(cek).decrypt(nonce, ct, None)
-    assert pt[0] == 2  # last-record delimiter
-    return pt[1:]
+    assert pt[-1] == 2  # RFC 8188 §2: data, then the last-record delimiter (checked against http_ece when this was fixed)
+    return pt[:-1]
 
 
 def test_generate_and_jwt():
@@ -90,3 +90,10 @@ async def test_send_one_status_and_errors(monkeypatch):
     monkeypatch.setattr(wp.httpx, "AsyncClient", lambda timeout: FakeClient(200, fail=True))
     status, err = await wp.send_one({"endpoint": "https://push.example/abc", "p256dh": pub, "auth": auth}, {"title": "x"}, v)
     assert status is None and "OSError" in err
+
+
+@pytest.mark.asyncio
+async def test_malformed_subscription_does_not_raise():
+    v = webpush.Vapid(*webpush.generate_keys(), "mailto:a@b.c")
+    status, err = await webpush.send_one({"endpoint": "https://push.example/x", "p256dh": "not-a-key", "auth": "!!"}, {"title": "t"}, v)
+    assert status is None and err

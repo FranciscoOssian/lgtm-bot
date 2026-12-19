@@ -1,38 +1,37 @@
 # Deploy to a GCP VM
 
-`deploy.sh` builds lgtm-bot here and deploys it to a GCP Compute Engine instance using **only the gcloud
-CLI** (`gcloud compute ssh` / `gcloud compute scp`): no SSH keys, no scp, no config files. Nothing here is
-a secret; the `.env` with keys lives only on the VM (created on the first deploy, never printed).
-
-## First time on the VM
-
-- Docker + the `docker compose` plugin installed; the SSH user (your gcloud account, e.g. `ossian_neto`)
-  is in the `docker` group.
-- `gcloud` installed and logged in (`gcloud auth login`), project set. gcloud manages the SSH key for you.
-
-## Deploy
-
 ```bash
-./deploy/deploy.sh                 # lists instances with gcloud, you pick one, deploy
-./deploy/deploy.sh agente          # deploy to the instance named agente
-./deploy/deploy.sh --dry-run       # show the commands, change nothing
+./deploy/deploy.sh INSTANCE [-z ZONE] [-u USER] [-d DIR]
 ```
 
-Options: `-z ZONE`, `-u USER`, `-d DIR` (default `~/deploy`), `--no-build`, `--help`.
-Environment: `VPS_HOST` (instance), `VPS_ZONE`, `VPS_USER`, `VPS_DIR`, `DATABASE_URL`,
-`FRONTEND_ORIGINS`, `VAPID_SUBJECT`.
+Builds the images on this machine, sends them to the VM and restarts the stack there. Only `gcloud`
+(logged in, project set) and `docker` are needed here, and docker with the compose plugin on the VM.
+`gcloud compute ssh/scp` manages the SSH key; there is nothing to set up by hand.
 
-On the first deploy it asks for `DATABASE_URL` (hidden input; **leave empty to use the `db` container on
-the VM**), `FRONTEND_ORIGINS` and `VAPID_SUBJECT`, generates `API_KEY`, `SECRET_KEY` and the VAPID keys,
-and writes `~/deploy/.env` on the VM. With an external Postgres, pass `DATABASE_URL` (or set it as an
-environment variable); then `COMPOSE_PROFILES` is not set. Later deploys only change `IMAGE_TAG`. Back
-that file up: `SECRET_KEY` decrypts provider keys stored in the database.
+- `INSTANCE`: the VM name (run without it to list your instances).
+- `-z`: zone (default: looked up with `gcloud compute instances list`).
+- `-u`: SSH user on the VM (default: whatever gcloud picks).
+- `-d`: directory on the VM, relative to the user's home (default `deploy`).
 
 ## What it does
 
-1. `docker compose build back front` with `IMAGE_TAG=<short sha>` (tags `lgtm-bot-back:<sha>`,
-   `lgtm-bot-front:<sha>`).
-2. Sends `docker-compose.yml` with `gcloud compute scp`; creates/updates `.env` on the VM.
-3. `docker save | gcloud compute ssh <instance> --command "docker load"`.
-4. `docker compose up -d --remove-orphans` in the VM directory (never `down`; other stacks untouched).
-5. Prunes old `lgtm-bot-*` images, keeping the last 2.
+1. `docker compose build back front`, tagged with the commit (`-dirty` is added if there are uncommitted changes).
+2. Copies `docker-compose.yml` to the VM.
+3. Sends only the images the VM does not already have (same image ID = unchanged, so a front-only change
+   does not resend the back image), gzip'd through `gcloud compute ssh ... docker load`.
+4. `.env` on the VM: **created only if missing**, otherwise kept; later deploys only change `IMAGE_TAG`
+   and add the Web Push (VAPID) keys if they are missing.
+5. `docker compose up -d --remove-orphans` in that directory (never `down`).
+6. Removes old `lgtm-bot-*` images, keeping this build and the previous one. Nothing else on the VM is touched.
+
+## First deploy on a new VM
+
+It asks for two things, or reads them from the environment:
+
+- `DATABASE_URL` (hidden input). Empty = a Postgres container on the VM.
+- `FRONTEND_ORIGINS`: every address you open the app at, e.g. `https://<machine>.<tailnet>.ts.net`.
+  Sign-in with connectors only returns to these.
+
+`VAPID_SUBJECT` (e.g. `mailto:you@example.com`) is optional. `API_KEY`, `SECRET_KEY` and the VAPID keys are
+generated on the VM and never printed. **Back up `DIR/.env`**: `SECRET_KEY` decrypts the provider keys stored in
+the database. If ssh fails at any step the script stops; it never recreates the `.env` on its own.

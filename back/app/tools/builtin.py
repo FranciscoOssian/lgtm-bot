@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from ..core import emit_event
 from ..db import SessionLocal
 from ..memory import save_memory, search_memory
-from ..models import Conversation, Memory, Message, Notification, Task
+from ..models import Conversation, Memory, Message, Task
 from .base import Tool, ToolContext, ToolError, obj, truncate
 from . import mcp_client
 
@@ -213,11 +213,10 @@ async def t_search_conversations(a, ctx):
 
 
 async def notify_user(a, ctx):
-    from ..routes.push_hooks import push_notification
+    from ..notify import notify  # imported here: routes/ imports the agent, which imports this module
     async with SessionLocal() as s:
-        s.add(Notification(title=a["title"][:120], body=a.get("body", "")[:2000], link=f"/c/{ctx.conversation_id}"))
+        notify(s, a["title"], a.get("body", ""), f"/c/{ctx.conversation_id}", "notify")
         await s.commit()
-    push_notification(a["title"][:120], a.get("body", "")[:300], f"/c/{ctx.conversation_id}", "notify")
     return "notification sent"
 
 

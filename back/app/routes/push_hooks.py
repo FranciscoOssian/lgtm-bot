@@ -7,13 +7,16 @@ import asyncio
 import logging
 
 log = logging.getLogger("push")
+_running: set[asyncio.Task] = set()  # asyncio only holds weak references to tasks; without this a push can be collected before it is sent
 
 
 def push_notification(title: str, body: str = "", link: str | None = None, tag: str | None = None) -> None:
     """Queue a push for a notification that was just stored. Safe to call from anywhere (fire and forget)."""
     payload = {"title": title[:120], "body": (body or "")[:300], "link": link or "/", "tag": tag or "notification"}
     try:
-        asyncio.get_running_loop().create_task(_send(payload))
+        task = asyncio.get_running_loop().create_task(_send(payload))
+        _running.add(task)
+        task.add_done_callback(_running.discard)
     except RuntimeError:  # no event loop (scripts/tests): skip
         pass
 

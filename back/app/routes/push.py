@@ -46,7 +46,7 @@ async def push_subscribe(b: PushSubscribeIn, s: AsyncSession = Depends(get_sessi
         row = PushSubscription(endpoint=b.endpoint.strip())
         s.add(row)
     row.p256dh, row.auth = p256dh, auth
-    row.label = b.label.strip() or "Device"
+    row.label = b.label.strip() or row.label or "Device"
     row.user_agent = b.user_agent.strip()[:300]
     row.active = True
     row.last_seen_at = datetime.now(timezone.utc)

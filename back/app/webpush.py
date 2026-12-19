@@ -4,7 +4,7 @@ Encryption (aes128gcm):
   - ephemeral P-256 key pair per message
   - ECDH shared secret with the subscription's p256dh key → HKDF (RFC 5869) with the auth secret → IKM
   - content encryption key + nonce → AES-128-GCM (pad delimiter + plaintext)
-  - body: salt(16) | rs(4, big-endian) | idlen(1)=65 | ephemeral pubkey(65) | ciphertext+tag
+  - body: salt(16) | rs(4, big-endian) | idlen(1)=65 | ephemeral pubkey(65) | AES-GCM(plaintext | 0x02) + tag
 VAPID:
   - ES256 JWT (aud = origin of the endpoint, exp = now + 12 h, sub = mailto:…)
   - Authorization: vapid t=<jwt>, k=<base64url uncompressed public key>
@@ -103,8 +103,9 @@ def encrypt_payload(plaintext: bytes, p256dh_b64: str, auth_b64: str) -> bytes:
     salt = os.urandom(16)
     cek = _hkdf(ikm, salt, b"Content-Encoding: aes128gcm\x00", 16)
     nonce = _hkdf(ikm, salt, b"Content-Encoding: nonce\x00", 12)
-    # single record: delimiter 0x02 (last record) + plaintext
-    ciphertext = AESGCM(cek).encrypt(nonce, b"\x02" + plaintext, None)
+    # single record (RFC 8188 §2): data, THEN the delimiter 0x02 (= last record). Before this was the other way round and no
+    # browser could decrypt it, so every push was silently dropped.
+    ciphertext = AESGCM(cek).encrypt(nonce, plaintext + b"\x02", None)
     header = salt + RECORD_SIZE.to_bytes(4, "big") + bytes([len(as_public)]) + as_public
     return header + ciphertext
 
@@ -112,16 +113,16 @@ def encrypt_payload(plaintext: bytes, p256dh_b64: str, auth_b64: str) -> bytes:
 # ------------------------------------------------------------------ sending
 async def send_one(sub: dict, payload: dict, vapid: Vapid, *, ttl: int = TTL, timeout: float = 10.0) -> tuple[int | None, str]:
     """Send one push message. Returns (http_status_or_None, error_text). 404/410 means the subscription is gone."""
-    body = encrypt_payload(json.dumps(payload, ensure_ascii=False).encode(), sub["p256dh"], sub["auth"])
     endpoint = sub["endpoint"]
-    aud = f"{httpx.URL(endpoint).scheme}://{httpx.URL(endpoint).host}"
-    headers = {
-        "TTL": str(ttl),
-        "Content-Encoding": "aes128gcm",
-        "Content-Type": "application/octet-stream",
-        "Authorization": f"vapid t={vapid.jwt(aud)}, k={vapid.public_key}",
-    }
-    try:
+    try:  # everything that depends on the subscription is in here: one malformed one must not stop the others
+        body = encrypt_payload(json.dumps(payload, ensure_ascii=False).encode(), sub["p256dh"], sub["auth"])
+        url = httpx.URL(endpoint)
+        headers = {
+            "TTL": str(ttl),
+            "Content-Encoding": "aes128gcm",
+            "Content-Type": "application/octet-stream",
+            "Authorization": f"vapid t={vapid.jwt(f'{url.scheme}://{url.host}')}, k={vapid.public_key}",
+        }
         async with httpx.AsyncClient(timeout=timeout) as c:
             res = await c.post(endpoint, content=body, headers=headers)
         return res.status_code, "" if res.status_code < 400 else (res.text or res.reason_phrase or "")[:300]

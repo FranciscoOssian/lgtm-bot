@@ -69,14 +69,14 @@ It is a joke, and it is also a real tool: I use it every day. Underneath the jok
 
 ```bash
 ./setup.sh
-docker compose up -d --build          # Fedora/Podman: podman compose up -d --build
+docker compose up -d --build          # Podman: podman compose up -d --build
 ```
 
 Open **http://localhost:3000**, then **Settings → Models → Add**: pick a provider (e.g. DeepSeek), paste your key, tick the models you want, press **Check that it works**. Go to **Home** and say what you need.
 
-**Fedora notes**
+**Docker / Podman notes**
 
-- Docker: `sudo dnf install docker-compose-plugin` after adding Docker's repo, or use Podman: `sudo dnf install podman podman-compose` (then `podman compose …`; rootless works).
+- Docker needs the compose plugin (v2.20+). Podman works too: install `podman` and `podman-compose`, then use `podman compose …` (rootless works).
 - SELinux: the compose file uses _named volumes_ for caches, which avoid label/uid problems. The workspace is a host folder (`./workspace`) with `:z` so it can be shared with another container (chown it to uid 10001 or use podman's `:U`).
 - Services bind to `127.0.0.1` only. Don't expose them to a network (the shell tool is approval-gated, **not sandboxed**).
 - Logs: `docker compose logs -f back`. Stop: `docker compose down` (data stays in volumes; `down -v` deletes it). Reinstalling from a new copy keeps working: `setup.sh` reuses the secrets saved in `~/.config/lgtm-bot/secrets.env`, so keys stored in the database stay readable.
@@ -107,11 +107,11 @@ The UI is responsive and installable. Browsers only offer "Install" on **HTTPS**
 
 ## Push notifications
 
-With the PWA in the background or closed, notifications (finished tasks, `notify_user`, unattended approvals) arrive through Web Push. It needs **HTTPS** (localhost exempt), a browser with PushManager, and VAPID keys on the server: `./setup.sh` generates them (and appends them to an existing `.env` when missing) — restart the stack after adding them. Enable it per device in **Settings → Agent → Push notifications** (explicit toggle; the state — unsupported / not configured / blocked / off / on — is shown) and use **Send a test**. On iPhone, push only works with the app **installed on the Home Screen** (iOS 16.4+) and opened from there; Android and desktop Chromium browsers work from the browser or the installed app. Keys are stored in the `push_subscriptions` table; a subscription the push service reports as gone (404/410) is deactivated. The in-app bell and polling keep working as a fallback.
+With the PWA in the background or closed, notifications (finished tasks, `notify_user`, unattended approvals) arrive through Web Push. It needs **HTTPS** (localhost exempt), a browser with PushManager, and VAPID keys on the server: `./setup.sh` (or the first deploy to a VM) generates them and adds them to an existing `.env` when missing — restart the stack after adding them. Set `VAPID_SUBJECT` to your real email (`mailto:you@example.com`): it is sent to the push services as your contact, and some reject a placeholder. Enable it per device in **Settings → Agent → Push notifications** (explicit toggle; the state — unsupported / not configured / blocked / off / on — is shown) and use **Send a test**. On iPhone, push only works with the app **installed on the Home Screen** (iOS 16.4+) and opened from there; Android and desktop Chromium browsers work from the browser or the installed app. Keys are stored in the `push_subscriptions` table; a subscription the push service reports as gone (404/410) is deactivated. The in-app bell and polling keep working as a fallback.
 
 ## Deploy to a VPS
 
-`deploy/deploy.sh` builds lgtm-bot here and deploys it to a GCP Compute Engine instance using only the gcloud CLI (`gcloud compute ssh`/`scp`; no SSH keys). Nothing secret is in the repo — the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VM on the first deploy and never printed. Other stacks on the same VM are untouched (no `down`, prune limited to `lgtm-bot-*`). Details: [deploy/README.md](deploy/README.md).
+`./deploy/deploy.sh INSTANCE` builds lgtm-bot here and updates a GCP Compute Engine instance using only the gcloud CLI (no SSH keys to manage). Only images that changed are sent. Nothing secret is in the repo: the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VM on the first deploy, kept on later ones, and never printed. Other stacks on the same VM are untouched (no `down`, prune limited to `lgtm-bot-*`). Details: [deploy/README.md](deploy/README.md).
 
 ## Safety in one paragraph
 
