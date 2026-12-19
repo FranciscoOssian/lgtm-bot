@@ -77,7 +77,7 @@ Open **http://localhost:3000**, then **Settings → Models → Add**: pick a pro
 **Fedora notes**
 
 - Docker: `sudo dnf install docker-compose-plugin` after adding Docker's repo, or use Podman: `sudo dnf install podman podman-compose` (then `podman compose …`; rootless works).
-- SELinux: the compose file uses _named volumes_, which avoid label/uid problems. If you switch the workspace to a host folder, append `:z` to the mount.
+- SELinux: the compose file uses _named volumes_ for caches, which avoid label/uid problems. The workspace is a host folder (`./workspace`) with `:z` so it can be shared with another container (chown it to uid 10001 or use podman's `:U`).
 - Services bind to `127.0.0.1` only. Don't expose them to a network (the shell tool is approval-gated, **not sandboxed**).
 - Logs: `docker compose logs -f back`. Stop: `docker compose down` (data stays in volumes; `down -v` deletes it). Reinstalling from a new copy keeps working: `setup.sh` reuses the secrets saved in `~/.config/lgtm-bot/secrets.env`, so keys stored in the database stay readable.
 
@@ -108,6 +108,10 @@ The UI is responsive and installable. Browsers only offer "Install" on **HTTPS**
 ## Push notifications
 
 With the PWA in the background or closed, notifications (finished tasks, `notify_user`, unattended approvals) arrive through Web Push. It needs **HTTPS** (localhost exempt), a browser with PushManager, and VAPID keys on the server: `./setup.sh` generates them (and appends them to an existing `.env` when missing) — restart the stack after adding them. Enable it per device in **Settings → Agent → Push notifications** (explicit toggle; the state — unsupported / not configured / blocked / off / on — is shown) and use **Send a test**. On iPhone, push only works with the app **installed on the Home Screen** (iOS 16.4+) and opened from there; Android and desktop Chromium browsers work from the browser or the installed app. Keys are stored in the `push_subscriptions` table; a subscription the push service reports as gone (404/410) is deactivated. The in-app bell and polling keep working as a fallback.
+
+## Deploy to a VPS
+
+`deploy/deploy.sh` builds lgtm-bot here, ships the images over SSH and starts them on a VPS (Docker; local `db` container or an external Postgres). A push to `main` does the same through GitHub Actions: it builds, pushes to GHCR and the VPS pulls. Nothing secret is in the repo — the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VPS on the first deploy and never printed. Other stacks on the same VPS are untouched (no `down`, prune limited to `lgtm-bot-*`). Details and the secrets table: [deploy/README.md](deploy/README.md).
 
 ## Safety in one paragraph
 

@@ -17,6 +17,7 @@ services:
       retries: 20
 
   back:
+    image: ${IMAGE_NS:-lgtm-bot}-back:${IMAGE_TAG:-local}   # local build: lgtm-bot-back:local; CI: ghcr.io/<owner>/lgtm-bot-back:<sha>
     build:
       context: ./back
       args:
@@ -38,9 +39,10 @@ services:
     volumes:
       - whisper:/data/whisper          # model cache for local speech-to-text (downloaded once)
       - kokoro:/data/kokoro            # model cache for the local call voice (downloaded once)
-      - workspace:/data/workspace        # named volume: no SELinux/uid problems on Fedora. To use a host folder instead: "./workspace:/data/workspace:z" (and chown it to uid 10001, or use podman's :U)
+      - ${WORKSPACE_DIR:-./workspace}:/data/workspace:z   # host folder (shared with other containers, e.g. DSH); chown it to uid 10001 or use podman's :U
 
   front:
+    image: ${IMAGE_NS:-lgtm-bot}-front:${IMAGE_TAG:-local}
     build: ./front
     restart: unless-stopped
     depends_on: [back]
@@ -53,4 +55,3 @@ volumes:
   whisper:
   kokoro:
   pgdata:
-  workspace:
