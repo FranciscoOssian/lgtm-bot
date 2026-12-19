@@ -70,8 +70,8 @@
 - Verified: `pytest tests/test_push.py` (keygen, JWT, encryption decrypted as a browser does, send statuses incl. 410 and network error), `test_contract.py` (snapshot regenerated, 59 paths), existing backend unit tests (27 passed); startup against the real Postgres (Neon) created the table; push routes exercised end to end against the real app + DB (config → subscribe → devices → test send with a fake push service → unsubscribe); front `tsc`, `next build`, `npm run verify` (desktop + 390×844, light + dark; sw.js handlers and the settings toggle are asserted).
 - NOT verified: delivery to a real device/browser (no real push service call from here), iOS Safari installed-PWA behavior, real VAPID keys from Google/Apple/Mozilla endpoints, and the UI look of the new settings rows (screenshots not reviewed by eye in this session).
 
-## Deploy to a VPS (2026-12-18)
-- Added: `deploy/deploy.sh` (lgtm-bot only; gcloud instance list with manual fallback; key picker; local build + `docker save | ssh docker load`; first-deploy `.env` creation on the VPS; `up -d --remove-orphans`; filtered prune of `lgtm-bot-*`), `deploy/README.md`, root `docker-compose.yml` gains `image:` + `build:` (local dev unchanged).
-- Removed: the GitHub Actions workflow and GHCR registry mode (tried; SSH key setup across Actions was not worth it).
-- Verified: `bash -n`, `docker compose config`, `--dry-run`, and full runs with fake ssh/scp/docker (first deploy writes the `.env` on the VPS; second deploy only changes `IMAGE_TAG`; prune lists only `lgtm-bot-*`; no secret appears in the output).
-- NOT verified: a real SSH deploy to the GCP e2-micro and a real `docker compose build` of the full back image in this session.
+## Deploy to a GCP VM (2026-12-18)
+- Added: `deploy/deploy.sh` (gcloud only: instance list + pick, build, `gcloud compute scp` of the compose, `.env` creation on the VM, `docker save | gcloud compute ssh ... docker load`, `up -d --remove-orphans`, filtered prune of `lgtm-bot-*`), `deploy/README.md`, root `docker-compose.yml` gains `image:` + `build:`.
+- Removed: GitHub Actions workflow and GHCR registry mode (tried; SSH key setup was not worth it), SSH/scp key handling (gcloud manages the key).
+- Verified: `bash -n`, `--dry-run` with a fake gcloud (instance list, pick, build command, scp, env, load, up, prune), `docker compose config`.
+- NOT verified: a real `gcloud compute ssh`/`scp` run against the e2-micro and a real `docker compose build` of the full back image in this session.

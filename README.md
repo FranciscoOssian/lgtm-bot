@@ -111,7 +111,7 @@ With the PWA in the background or closed, notifications (finished tasks, `notify
 
 ## Deploy to a VPS
 
-`deploy/deploy.sh` builds lgtm-bot here, ships the images over SSH and starts them on a VPS (Docker; local `db` container or an external Postgres). Nothing secret is in the repo — the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VPS on the first deploy and never printed. Other stacks on the same VPS are untouched (no `down`, prune limited to `lgtm-bot-*`). Details: [deploy/README.md](deploy/README.md).
+`deploy/deploy.sh` builds lgtm-bot here and deploys it to a GCP Compute Engine instance using only the gcloud CLI (`gcloud compute ssh`/`scp`; no SSH keys). Nothing secret is in the repo — the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VM on the first deploy and never printed. Other stacks on the same VM are untouched (no `down`, prune limited to `lgtm-bot-*`). Details: [deploy/README.md](deploy/README.md).
 
 ## Safety in one paragraph
 
