@@ -111,7 +111,7 @@ With the PWA in the background or closed, notifications (finished tasks, `notify
 
 ## Deploy to a VPS
 
-`deploy/deploy.sh` builds lgtm-bot here, ships the images over SSH and starts them on a VPS (Docker; local `db` container or an external Postgres). A push to `main` does the same through GitHub Actions: it builds, pushes to GHCR and the VPS pulls. Nothing secret is in the repo — the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VPS on the first deploy and never printed. Other stacks on the same VPS are untouched (no `down`, prune limited to `lgtm-bot-*`). Details and the secrets table: [deploy/README.md](deploy/README.md).
+`deploy/deploy.sh` builds lgtm-bot here, ships the images over SSH and starts them on a VPS (Docker; local `db` container or an external Postgres). Nothing secret is in the repo — the `.env` (API key, `SECRET_KEY`, database URL, VAPID keys) is created on the VPS on the first deploy and never printed. Other stacks on the same VPS are untouched (no `down`, prune limited to `lgtm-bot-*`). Details: [deploy/README.md](deploy/README.md).
 
 ## Safety in one paragraph
 

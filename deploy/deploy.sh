@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # deploy.sh — build this repo locally (or pull CI-built images) and start it on a VPS.
 #
-#   ./deploy/deploy.sh                 menu: pick the VPS and deploy lgtm-bot
-#   ./deploy/deploy.sh agent           deploy lgtm-bot
-#   ./deploy/deploy.sh --registry ...  pull images on the VPS (built by CI) instead of shipping them
+#   ./deploy/deploy.sh                 pick the VPS and deploy lgtm-bot
+#   ./deploy/deploy.sh agent           same (non-interactive once host/user/key are given)
 #
-# Local mode: builds lgtm-bot-{back,front}:<sha>, streams the images over SSH (docker save | ssh docker load),
+# Builds lgtm-bot-{back,front}:<sha> here, streams the images over SSH (docker save | ssh docker load),
 # creates ~/deploy/.env on the first deploy (secrets are generated there and never printed), starts the stack.
-# Registry mode: expects the images to be pushed already (ghcr.io/<owner>/lgtm-bot-*); the VPS pulls them.
 #
-# The VPS gets the repository's own docker-compose.yml (image: + build:); the image is pulled or loaded
-# under the name in IMAGE_NS/IMAGE_TAG, so compose uses it and never builds on the server.
+# The VPS gets the repository's own docker-compose.yml (image: + build:); the image is loaded under the
+# name in IMAGE_TAG, so compose uses it and never builds on the server.
 # Nothing in this file is a secret. The .env lives only on the VPS. DATABASE_URL can come from the
 # environment (CI secrets) or be typed at the prompt on a first local deploy.
 set -euo pipefail
@@ -21,13 +19,11 @@ CACHE_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/lgtm-deploy/hosts.env"
 DRY_RUN=0
 NO_BUILD=0
 FORCE_YES=0
-REGISTRY_MODE=0
 REMOTE_HOST="${VPS_HOST:-}"
 REMOTE_USER="${VPS_USER:-$(id -un)}"
 SSH_KEY="${SSH_KEY:-}"
 REMOTE_DIR="${REMOTE_DIR:-}"
 REPO_DIR="${REPO_DIR:-}"
-IMAGE_NS="${IMAGE_NS:-}"          # e.g. ghcr.io/owner/lgtm-bot  (registry mode)
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
@@ -44,8 +40,6 @@ Usage: deploy.sh [options] [agent]
   -u, --user U     SSH user on the VPS (default: current user)
   -k, --key K      SSH private key (default: pick from ~/.ssh/*.pub)
   -d, --dir D      directory on the VPS for the service (default: ~/deploy)
-  --registry       images were pushed by CI; the VPS pulls them (needs IMAGE_NS, IMAGE_TAG)
-  --image-ns NS    registry namespace, e.g. ghcr.io/owner/lgtm-bot (default: ghcr.io/<owner>/lgtm-bot)
   --tag T          image tag (default: short commit sha)
   --dry-run        show what would run; change nothing
   --no-build       skip the local build (use existing images)
@@ -53,7 +47,7 @@ Usage: deploy.sh [options] [agent]
   --help           this text
 
 Environment: VPS_HOST, VPS_USER, SSH_KEY, REMOTE_DIR, REPO_DIR, LGTM_REPO_URL,
-             IMAGE_NS, IMAGE_TAG, DATABASE_URL (external Postgres; unset = local db container),
+             IMAGE_TAG, DATABASE_URL (external Postgres; unset = local db container),
              FRONTEND_ORIGINS, VAPID_SUBJECT
 EOF
 }
@@ -114,19 +108,6 @@ clone_repo() {
 project_tag() { # short commit sha of the repo (or IMAGE_TAG)
   [ -n "${IMAGE_TAG:-}" ] && { printf '%s\n' "$IMAGE_TAG"; return; }
   (cd "$REPO_DIR" && git rev-parse --short=7 HEAD 2>/dev/null || date +%s)
-}
-
-image_ns() { # registry namespace: ghcr.io/<owner>/lgtm-bot (lowercase: Docker image names cannot have capitals)
-  local ns="${IMAGE_NS:-}"
-  if [ -z "$ns" ]; then
-    local owner=""
-    if [ -n "$REPO_DIR" ] && [ -d "$REPO_DIR/.git" ]; then
-      owner="$(cd "$REPO_DIR" && git remote get-url origin 2>/dev/null | sed -n 's#.*github.com[:/]\([^/]*\)/.*#\1#p')"
-    fi
-    [ -n "$owner" ] || owner="${GITHUB_REPOSITORY_OWNER:-owner}"
-    ns="ghcr.io/$owner/lgtm-bot"
-  fi
-  printf '%s\n' "$ns" | tr '[:upper:]' '[:lower:]'
 }
 
 list_pubkeys() { # prints "<keyfile>\t<comment>" lines
@@ -212,26 +193,21 @@ agent_build() { # build local images tagged lgtm-bot-{back,front}:<sha>
 }
 
 agent_ship_and_up() {
-  local tag dir cfile ns
+  local tag dir cfile
   tag="$(project_tag)"
   cfile="$REPO_DIR/docker-compose.yml"
   dir="$REMOTE_DIR"
-  if [ "$REGISTRY_MODE" = 1 ]; then ns="$(image_ns)"; else ns="lgtm-bot"; fi
 
-  if [ "$REGISTRY_MODE" != 1 ]; then
-    if [ "$NO_BUILD" != 1 ]; then
-      agent_build
-    else
-      log "Skipping build (--no-build); using existing images tagged $tag"
-    fi
-    if [ "$DRY_RUN" != 1 ]; then
-      local img
-      for img in "lgtm-bot-back:$tag" "lgtm-bot-front:$tag"; do
-        docker image inspect "$img" >/dev/null 2>&1 || die "image $img not found locally (build it, or drop --no-build)"
-      done
-    fi
+  if [ "$NO_BUILD" != 1 ]; then
+    agent_build
   else
-    log "Registry mode: the VPS will pull ${ns}-back:$tag and ${ns}-front:$tag"
+    log "Skipping build (--no-build); using existing images tagged $tag"
+  fi
+  if [ "$DRY_RUN" != 1 ]; then
+    local img
+    for img in "lgtm-bot-back:$tag" "lgtm-bot-front:$tag"; do
+      docker image inspect "$img" >/dev/null 2>&1 || die "image $img not found locally (build it, or drop --no-build)"
+    done
   fi
 
   log "Creating $dir on $REMOTE_HOST"
@@ -294,7 +270,6 @@ agent_ship_and_up() {
       printf 'VAPID_PUBLIC_KEY=%s\n' "$vapid_pub"
       printf 'VAPID_PRIVATE_KEY=%s\n' "$vapid_priv"
       printf 'VAPID_SUBJECT=%s\n' "$subject"
-      printf 'IMAGE_NS=%s\n' "${ns:-lgtm-bot}"
       printf 'IMAGE_TAG=%s\n' "$tag"
     } >"$envfile"
     if [ "$DRY_RUN" = 1 ]; then printf '   [dry-run] (write %s/.env with API_KEY, SECRET_KEY, DATABASE_URL, FRONTEND_ORIGINS, VAPID_*, IMAGE_TAG)\n' "$dir"
@@ -308,28 +283,17 @@ agent_ship_and_up() {
     rsh "sed -i '/^IMAGE_TAG=/d' '$dir/.env' && printf 'IMAGE_TAG=%s\n' '$tag' >> '$dir/.env'"
   fi
 
-  if [ "$REGISTRY_MODE" != 1 ]; then
-    log "Shipping images to $REMOTE_HOST"
-    if [ "$DRY_RUN" = 1 ]; then
-      printf '   [dry-run] docker save lgtm-bot-back:%s lgtm-bot-front:%s | ssh %s@%s docker load\n' "$tag" "$tag" "$REMOTE_USER" "$REMOTE_HOST"
-    else
-      docker save "lgtm-bot-back:$tag" "lgtm-bot-front:$tag" | ssh "${SSH_OPTS[@]}" "$REMOTE_USER@$REMOTE_HOST" "docker load"
-    fi
-    log "Starting the stack on the VPS (up -d, never down)"
-    rsh "cd '$dir' && IMAGE_NS='$ns' IMAGE_TAG='$tag' docker compose up -d --remove-orphans"
+  log "Shipping images to $REMOTE_HOST"
+  if [ "$DRY_RUN" = 1 ]; then
+    printf '   [dry-run] docker save lgtm-bot-back:%s lgtm-bot-front:%s | ssh %s@%s docker load\n' "$tag" "$tag" "$REMOTE_USER" "$REMOTE_HOST"
   else
-    # The VPS pulls the images the CI built. IMAGE_NS/IMAGE_TAG in .env select them.
-    log "Setting IMAGE_NS/IMAGE_TAG in $dir/.env"
-    rsh "sed -i '/^IMAGE_NS=/d; /^IMAGE_TAG=/d' '$dir/.env' && printf 'IMAGE_NS=%s\nIMAGE_TAG=%s\n' '${ns}' '${tag}' >> '$dir/.env'"
-    log "Pulling images and starting the stack on the VPS"
-    rsh "cd '$dir' && docker compose pull back front && IMAGE_NS='$ns' IMAGE_TAG='$tag' docker compose up -d --remove-orphans"
+    docker save "lgtm-bot-back:$tag" "lgtm-bot-front:$tag" | ssh "${SSH_OPTS[@]}" "$REMOTE_USER@$REMOTE_HOST" "docker load"
   fi
+  log "Starting the stack on the VPS (up -d, never down)"
+  rsh "cd '$dir' && IMAGE_TAG='$tag' docker compose up -d --remove-orphans"
 
   log "Pruning old lgtm-bot images (only lgtm-bot-*, keeping the last 2)"
   rsh "docker images --format '{{.Repository}}:{{.Tag}}' 'lgtm-bot-back' 'lgtm-bot-front' | grep -v ':$tag$' | sort -t: -k2 | head -n -2 | xargs -r docker rmi 2>/dev/null || true"
-  if [ "$REGISTRY_MODE" = 1 ]; then
-    rsh "docker images --format '{{.Repository}}:{{.Tag}}' '${ns}-back' '${ns}-front' | grep -v ':$tag$' | sort -t: -k2 | head -n -2 | xargs -r docker rmi 2>/dev/null || true"
-  fi
 
   log "Done: lgtm-bot $tag is running on $REMOTE_HOST in $dir"
 }
@@ -345,8 +309,6 @@ parse_args() {
       -u|--user) REMOTE_USER="${2:?}"; shift 2;;
       -k|--key)  SSH_KEY="${2:?}"; shift 2;;
       -d|--dir)  REMOTE_DIR="${2:?}"; shift 2;;
-      --registry) REGISTRY_MODE=1; shift;;
-      --image-ns) IMAGE_NS="${2:?}"; shift 2;;
       --tag) IMAGE_TAG="${2:?}"; shift 2;;
       --dry-run) DRY_RUN=1; shift;;
       --no-build) NO_BUILD=1; shift;;
@@ -361,7 +323,7 @@ parse_args() {
 main() {
   parse_args "$@"
   need ssh; need scp
-  if [ "$REGISTRY_MODE" != 1 ]; then need docker; docker compose version >/dev/null 2>&1 || die "docker compose plugin is required"; fi
+  need docker; docker compose version >/dev/null 2>&1 || die "docker compose plugin is required"
 
   find_repo || clone_repo
   log "Repo: $REPO_DIR"

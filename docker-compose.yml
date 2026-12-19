@@ -17,7 +17,7 @@ services:
       retries: 20
 
   back:
-    image: ${IMAGE_NS:-lgtm-bot}-back:${IMAGE_TAG:-local}   # local build: lgtm-bot-back:local; CI: ghcr.io/<owner>/lgtm-bot-back:<sha>
+    image: lgtm-bot-back:${IMAGE_TAG:-local}   # built here; the VPS gets the same tag loaded by deploy/deploy.sh
     build:
       context: ./back
       args:
@@ -42,7 +42,7 @@ services:
       - ${WORKSPACE_DIR:-./workspace}:/data/workspace:z   # host folder (shared with other containers, e.g. DSH); chown it to uid 10001 or use podman's :U
 
   front:
-    image: ${IMAGE_NS:-lgtm-bot}-front:${IMAGE_TAG:-local}
+    image: lgtm-bot-front:${IMAGE_TAG:-local}
     build: ./front
     restart: unless-stopped
     depends_on: [back]
