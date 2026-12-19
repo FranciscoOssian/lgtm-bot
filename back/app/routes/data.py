@@ -89,7 +89,7 @@ class TaskIn(BaseModel):
     timezone: str = "UTC"
     deliver: Literal["inbox", "main"] = "inbox"
     max_iterations: int = Field(15, ge=1, le=50)
-    token_budget: int = Field(150_000, ge=1000, le=2_000_000)
+    token_budget: int = Field(400_000, ge=1000, le=2_000_000)  # new (uncached) prompt tokens + output; cached re-sent prompt is free
     model_config_id: str | None = None
     enabled: bool = True
 

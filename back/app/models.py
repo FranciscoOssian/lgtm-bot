@@ -111,7 +111,7 @@ class Task(Base):
     timezone: Mapped[str] = mapped_column(String, default="UTC")
     deliver: Mapped[str] = mapped_column(String, default="inbox")  # inbox | main (post the result into the main thread)
     max_iterations: Mapped[int] = mapped_column(Integer, default=15)
-    token_budget: Mapped[int] = mapped_column(Integer, default=150_000)
+    token_budget: Mapped[int] = mapped_column(Integer, default=400_000)  # new (uncached) tokens + output; see agent.call_model
     model_config_id: Mapped[str | None] = mapped_column(String, nullable=True)
     hook_token: Mapped[str] = mapped_column(String, default=lambda: uuid.uuid4().hex)
     failures: Mapped[int] = mapped_column(Integer, default=0)

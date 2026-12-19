@@ -190,6 +190,17 @@ Context should be assembled dynamically from:
 
 Only information required for the current execution should be included.
 
+Implementation notes (2026-12-19):
+- The system prompt is sent as two blocks: a **cache-stable** block (instructions, autonomy rules, static notes) and a **volatile** block (local time, summary, todos, integrations, memories). Anthropic gets a cache breakpoint on the stable block and a second one on the last history message; OpenAI-compatible providers get the joined text.
+- Small memory is always present: `profile` and `procedural` memories (newest first, ~300 words) in `<user_profile>`; similarity retrieval is only for the rest. Both memory blocks and the summary are framed as data, never instructions.
+- Memory extraction only reads what the **user** wrote (`memory.py: extract_excerpt`), so assistant text that echoes web/issue/tool content cannot become memory.
+- Summarization is lossless: old messages are packed into chunks (never dropped), summarized map/reduce, and tool calls keep a short args + result line.
+- Tool output over the limit is **spilled, not dropped**: the full text is saved to `workspace/.out/<id>.txt` and the result starts with `[output truncated: showing N of M chars; full output saved to .out/… — use read_file with offset/limit or grep on it]` followed by the head. `read_file` pages with offset/limit and starts with a version header (`[read_file] path sha=… offset=… limit=…`).
+- History over budget first **shrinks old tool results** (`[old tool result removed to save context; call the tool again if you still need it]`, last 6 results kept) and only then drops the oldest turns.
+- The **token budget counts new tokens, not the re-sent prompt**: each round charges `max(input - cached, 0) + output`; cached prompt tokens (the stable prefix and the history breakpoint) are free. Task default budget 400k new tokens; a run that hits it says so with the numbers spent and the configured budget.
+- **Web**: `web_search(query)` (Bing HTML results, DuckDuckGo and Wikipedia fallbacks; no API key; 10-minute in-memory cache) and `web_fetch(url)` (SSRF guard on every redirect; HTML cleaned like KIIS/reweb: noise tags dropped, links kept as `[text](url)` with tracking params stripped, MathML as inline LaTeX, title/description/date/author metadata, compact text instead of raw HTML). Both map to the `web` autonomy rule.
+- Read-before-edit is enforced in code: `read_file` records the file hash in `ToolContext.read`; `edit_file`/`write_file` on an existing file refuse without a matching read (a successful `bash` clears the state; later runs of a chat reseed it only from full, untruncated reads whose file is unchanged).
+
 ### 5.2 Context Management
 
 Implement:

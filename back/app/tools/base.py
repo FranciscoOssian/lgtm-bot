@@ -23,6 +23,7 @@ class ToolContext:
     mcp_servers: dict[str, dict] = field(default_factory=dict)  # slug -> snapshot
     active_servers: set[str] = field(default_factory=set)
     tz: str = "UTC"
+    read: dict[str, str] = field(default_factory=dict)  # resolved path -> sha256 of the content the model has read (read-before-edit)
 
 
 # access: read (inspects), internal (agent bookkeeping: memory/todos/notify), write (changes files/state), exec (runs code / external side effects)

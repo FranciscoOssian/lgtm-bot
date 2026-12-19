@@ -67,6 +67,12 @@ res = [e for e in evs if e["type"] == "tool_result"][0]
 assert res["is_error"] and "denied" in res["result"]
 print("4 deny ok")
 
+evs = run_chat(conv["id"], "TOOL:bash always", approve="allow_session")
+assert "hello-from-bash" in [e for e in evs if e["type"] == "tool_result"][0]["result"]
+evs = run_chat(conv["id"], "TOOL:bash second time", approve="allow")
+assert [e for e in evs if e["type"]].count and "approval_request" in [e["type"] for e in evs], "allow_session on bash must not unlock later commands"
+print("4b allow_session does not unlock exec ok")
+
 c.put("/config/rules", json={"commands": "block"})
 evs = run_chat(conv["id"], "TOOL:bash blocked")
 assert "approval_request" not in [e["type"] for e in evs]
@@ -76,6 +82,19 @@ evs = run_chat(conv["id"], "TOOL:bash auto")
 assert "approval_request" not in [e["type"] for e in evs] and "hello-from-bash" in [e for e in evs if e["type"] == "tool_result"][0]["result"]
 c.put("/config/rules", json={"commands": "ask", "files_write": "allow"})
 print("5 rules block/allow/ask ok")
+
+c.put("/config/rules", json={"commands": "ask", "web": "allow"})
+evs = run_chat(conv["id"], "TOOL:search jobs")
+res = [e for e in evs if e["type"] == "tool_result"][0]
+assert not res["is_error"] and "Results for 'python asyncio'" in res["result"], res
+print("5b web_search tool ok (no approval needed for web rule=allow)")
+
+c.put("/config/rules", json={"commands": "allow"})
+evs = run_chat(conv["id"], "TOOL:spill big")
+res = [e for e in evs if e["type"] == "tool_result"][0]
+assert not res["is_error"] and "full output saved to .out/" in res["result"], res["result"][:300]
+c.put("/config/rules", json={"commands": "ask", "files_write": "allow"})
+print("5c big tool output spilled to workspace/.out ok")
 
 evs = run_chat(conv["id"], "TOOL:escape")
 res = [e for e in evs if e["type"] == "tool_result"][0]

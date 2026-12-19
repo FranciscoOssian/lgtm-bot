@@ -3219,7 +3219,7 @@
             "type": "string"
           },
           "token_budget": {
-            "default": 150000,
+            "default": 400000,
             "maximum": 2000000.0,
             "minimum": 1000.0,
             "title": "Token Budget",

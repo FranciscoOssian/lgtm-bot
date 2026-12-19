@@ -48,6 +48,13 @@ async def chat(req: Request):
         elif "TOOL:write" in text:
             yield chunk({"tool_calls": [{"index": 0, "id": "call_7", "function": {"name": "write_file", "arguments": '{"path": "notes/a.txt", "content": "hello file"}'}}]})
             yield chunk(finish="tool_calls", usage=usage)
+        elif "TOOL:search" in text:
+            yield chunk({"tool_calls": [{"index": 0, "id": "call_8", "function": {"name": "web_search", "arguments": '{"query": "python asyncio", "limit": 3}'}}]})
+            yield chunk(finish="tool_calls", usage=usage)
+        elif "TOOL:spill" in text:
+            args = json.dumps({"command": "for i in $(seq 1 5000); do echo SPILLLINE; done"})
+            yield chunk({"tool_calls": [{"index": 0, "id": "call_9", "function": {"name": "bash", "arguments": args}}]})
+            yield chunk(finish="tool_calls", usage=usage)
         elif "TOOL:mem" in text:
             yield chunk({"tool_calls": [{"index": 0, "id": "call_4", "function": {"name": "save_memory", "arguments": '{"text": "User prefers dark mode and uses Python", "kind": "profile"}'}}]})
             yield chunk(finish="tool_calls", usage=usage)

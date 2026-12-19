@@ -2456,7 +2456,7 @@ export interface components {
             title: string;
             /**
              * Token Budget
-             * @default 150000
+             * @default 400000
              */
             token_budget?: number;
             /**

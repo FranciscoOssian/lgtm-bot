@@ -6,7 +6,7 @@ import type { Msg, ToolCall } from "@/lib/types";
 import Icon from "./Icons";
 import Decide from "./Decide";
 import Markdown from "./Markdown";
-import { kindOf, stateOf, target } from "./steps";
+import { canRemember, kindOf, stateOf, target } from "./steps";
 import ConnectorCard, { cardIds } from "./ConnectorCard";
 import Spinner, { DrawCheck, useElapsed } from "./ui/Spinner";
 
@@ -61,7 +61,7 @@ function Ask({ call, onApprove }: { call: ToolCall; onApprove: (id: string, d: D
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const t = setTimeout(() => ref.current?.scrollIntoView({ block: "end", behavior: "smooth" }), 80); return () => clearTimeout(t); }, []);
   const k = kindOf(call), isCmd = call.name === "bash";
-  return <div ref={ref} style={{ scrollMarginBottom: 16 }}><Decide icon={k.icon} verb={k.verb} target={isCmd ? undefined : target(call)} cmd={isCmd ? String((call.args as { command?: string }).command ?? "") : undefined} onDecide={(d) => onApprove(call.id, d)} /></div>;
+  return <div ref={ref} style={{ scrollMarginBottom: 16 }}><Decide icon={k.icon} verb={k.verb} target={isCmd ? undefined : target(call)} cmd={isCmd ? String((call.args as { command?: string }).command ?? "") : undefined} session={canRemember(call)} onDecide={(d) => onApprove(call.id, d)} /></div>;
 }
 
 /**

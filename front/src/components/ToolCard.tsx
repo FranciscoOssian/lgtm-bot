@@ -33,7 +33,7 @@ export function ToolRow({ call, onApprove }: { call: ToolCall; onApprove: (id: s
           <pre>{call.name === "bash" ? String((call.args as { command?: string }).command ?? "") : JSON.stringify(call.args, null, 2)}</pre>
           <div className="row wrap">
             <button className="btn primary sm" onClick={() => onApprove(call.id, "allow")}>Approve</button>
-            <button className="btn sm" onClick={() => onApprove(call.id, "allow_session")}>Approve all like this (this chat)</button>
+            {call.access !== "exec" && <button className="btn sm" onClick={() => onApprove(call.id, "allow_session")}>Approve all like this (this chat)</button>}
             <button className="btn danger sm" onClick={() => onApprove(call.id, "deny")}>Decline</button>
           </div>
         </div>

@@ -162,7 +162,7 @@ const routes = [
       w({ type: "run_start", run_id: m[1] });
       if (/deploy/i.test(text)) {
         const call = { id: "cb" + mid, name: "bash", args: { command: "npm run build && vercel --prod" } };
-        say("Vou publicar o portfólio."); w({ type: "tool_call", ...call }); w({ type: "approval_request", id: call.id, name: call.name, args: call.args });
+        say("Vou publicar o portfólio."); w({ type: "tool_call", ...call }); w({ type: "approval_request", id: call.id, name: call.name, args: call.args, access: "exec" });
         state.waiters[m[1]] = (d) => { delete state.waiters[m[1]]; w({ type: "tool_result", id: call.id, result: d === "deny" ? "denied" : "deployed", is_error: d === "deny", duration_ms: 5 });
           const t = d === "deny" ? "Tudo bem, não publiquei. Quer mudar algo antes?" : "Publicado. Está no ar."; say(t, mid + "b"); end(t); };
       } else if (/(sim|yes).*(encerr|end|deslig)|pode desligar/i.test(text)) { say("Combinado. Até mais!"); w({ type: "call_end", reason: "user said yes" }); end("Combinado. Até mais!"); }
@@ -196,7 +196,7 @@ const routes = [
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       const w = (e) => res.write(`data: ${JSON.stringify(e)}\n\n`);
       w({ type: "run_start", run_id: m[1] }); w({ type: "assistant_start", message_id: mid, model: "demo" }); w({ type: "reasoning_delta", delta: "Check the files." });
-      w({ type: "tool_call", ...call }); w({ type: "approval_request", id: call.id, name: call.name, args: call.args });
+      w({ type: "tool_call", ...call }); w({ type: "approval_request", id: call.id, name: call.name, args: call.args, access: "read" });
       state.waiters[m[1]] = (d) => { delete state.waiters[m[1]];
         w({ type: "tool_result", id: call.id, result: d === "deny" ? "denied" : "notes.md", is_error: d === "deny", duration_ms: 4 });
         w({ type: "usage", message_id: mid, input: 10, output: 5, cached: 0, cost: 0, duration_ms: 100 });

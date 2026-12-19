@@ -90,6 +90,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         if (r && !r.inside) fail(`${name}: approval card is not fully visible`);
         const big = await page.evaluate(() => [...document.querySelectorAll(".xask svg, .xsteps svg, .xturn svg")].filter((e) => e.getBoundingClientRect().width > 30).length); if (big) fail(`${name}: ${big} oversized icon(s) in chat work/approval (class collision?)`); if (r?.inFold) fail(`${name}: approval card is inside the collapsible work line`); }
       await page.screenshot({ path: `${OUT}${name}-approval.png` });
+      if (!(await page.locator(".xask .always").isVisible())) fail(`${name}: "always allow" missing for a non-shell approval`);
       const allow = page.locator(".xask button:has-text('Allow')").first();
       if (!(await allow.isVisible())) fail(`${name}: Allow button not visible`);
       else { const hitOk = await allow.evaluate((b) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") === b; }); if (!hitOk) fail(`${name}: Allow button is covered`); await allow.click();
@@ -208,6 +209,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await hear("deploy the portfolio please");
       await page.waitForSelector(".xcall-ask", { timeout: 5000 }).catch(() => fail(`${name}: approval did not appear on the call`)); await page.waitForTimeout(500);
       await page.screenshot({ path: `${OUT}${name}-call-approval.png` });
+      if (await page.locator(".xcall-ask .always").count()) fail(`${name}: shell approval on a call offers "always allow"`);
       { const fit = await page.evaluate(() => { const s = document.querySelector(".xcall-scroll"), st = document.querySelector(".xcall-stage"); return st.offsetHeight <= innerHeight + 1 && Math.abs(s.scrollHeight - s.clientHeight - s.scrollTop) < 2 ? true : st.offsetHeight; });
         if (fit !== true) fail(`${name}: with an approval open the call stage is taller than the screen (${fit}px)`); }
       await hear("hmm maybe"); await page.waitForTimeout(1300);

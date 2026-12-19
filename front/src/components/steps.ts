@@ -18,3 +18,6 @@ export function target(c: ToolCall): string {
   return String(v ?? "");
 }
 export const stateOf = (c: ToolCall) => (c.awaiting ? "wait" : c.result == null ? "run" : c.is_error ? "err" : "ok");
+
+/** Shell commands are approved one at a time: "always allow" would unlock every later command in the chat. */
+export const canRemember = (c: ToolCall) => c.access !== "exec";

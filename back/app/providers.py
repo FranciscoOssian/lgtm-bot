@@ -65,9 +65,17 @@ async def _post_stream(spec: ProviderSpec, url: str, headers: dict, body: dict) 
         raise last
 
 
+def system_text(system: "str | list[dict] | None") -> str:
+    """The harness passes system as blocks [{"text","cache"}]: a cache-stable first block plus volatile ones.
+    Providers that have no prompt cache see the joined text."""
+    if isinstance(system, str):
+        return system
+    return "\n".join(b.get("text", "") for b in system or [] if b.get("text"))
+
+
 # ---------------------------------------------------------------- OpenAI-compatible
-def _oa_messages(system: str, messages: list[dict]) -> list[dict]:
-    out: list[dict] = [{"role": "system", "content": system}]
+def _oa_messages(system: "str | list[dict]", messages: list[dict]) -> list[dict]:
+    out: list[dict] = [{"role": "system", "content": system_text(system)}]
     for m in messages:
         if m["role"] == "user":
             out.append({"role": "user", "content": m["text"]})
@@ -144,6 +152,13 @@ async def _openai_stream(spec: ProviderSpec, system, messages, tools) -> AsyncIt
 
 
 # ---------------------------------------------------------------- Anthropic
+def _an_system(system) -> list[dict]:
+    blocks = [{"type": "text", "text": system}] if isinstance(system, str) else [
+        {"type": "text", "text": b["text"], **({"cache_control": {"type": "ephemeral"}} if b.get("cache") else {})}
+        for b in (system or []) if b.get("text")]
+    return blocks or [{"type": "text", "text": ""}]
+
+
 def _an_messages(messages: list[dict]) -> list[dict]:
     out: list[dict] = []
     for m in messages:
@@ -167,13 +182,28 @@ def _an_messages(messages: list[dict]) -> list[dict]:
     return out
 
 
+def _an_with_history_cache(an: list[dict]) -> list[dict]:
+    """Second cache breakpoint on the last message: the next tool iteration re-sends the same history and only the new
+    tool result is uncached. Without this every loop iteration pays full price for the whole history."""
+    if not an:
+        return an
+    last = an[-1]
+    content = last.get("content")
+    if isinstance(content, str):
+        if content:
+            last["content"] = [{"type": "text", "text": content, "cache_control": {"type": "ephemeral"}}]
+    elif isinstance(content, list) and content and isinstance(content[-1], dict) and content[-1].get("type") in ("text", "tool_result"):
+        content[-1] = {**content[-1], "cache_control": {"type": "ephemeral"}}
+    return an
+
+
 async def _anthropic_stream(spec: ProviderSpec, system, messages, tools) -> AsyncIterator[dict]:
     body: dict[str, Any] = {
         "model": spec.model_id,
         "max_tokens": spec.max_output,
         "stream": True,
-        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        "messages": _an_messages(messages),
+        "system": _an_system(system),
+        "messages": _an_with_history_cache(_an_messages(messages)),
     }
     if tools:
         body["tools"] = [{"name": t["name"], "description": t["description"], "input_schema": t["schema"]} for t in tools]
@@ -224,7 +254,7 @@ async def _anthropic_stream(spec: ProviderSpec, system, messages, tools) -> Asyn
 
 
 # ---------------------------------------------------------------- public API
-async def stream_chat(spec: ProviderSpec, system: str, messages: list[dict], tools: list[dict]) -> AsyncIterator[dict]:
+async def stream_chat(spec: ProviderSpec, system: "str | list[dict]", messages: list[dict], tools: list[dict]) -> AsyncIterator[dict]:
     fn = _anthropic_stream if spec.kind == "anthropic" else _openai_stream
     async for ev in fn(spec, system, messages, tools):
         yield ev

@@ -75,7 +75,7 @@ export function useCall(convId: string, onClose: () => void) {
           else if (ev.type === "text_delta") { r.said += ev.delta; split.push(ev.delta); }
           else if (ev.type === "tool_call") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); r.said = ""; } const k = kindOf(ev as ToolCall); const t = `${k.verb} ${target(ev as ToolCall)}`.trim(); fly({ who: "step", text: t, icon: k.icon }); add({ who: "step", text: t, icon: k.icon }); }
           else if (ev.type === "approval_request") {
-            const c = { id: ev.id, name: ev.name, args: ev.args } as ToolCall; r.ask = c; setAsk(c); set("approval");
+            const c = { id: ev.id, name: ev.name, args: ev.args, access: ev.access } as ToolCall; r.ask = c; setAsk(c); set("approval");
           } else if (ev.type === "tool_result") { if (r.ask?.id === ev.id) { r.ask = null; setAsk(null); } }
           else if (ev.type === "call_end") r.ending = true;
           else if (ev.type === "error") setError(ev.message);

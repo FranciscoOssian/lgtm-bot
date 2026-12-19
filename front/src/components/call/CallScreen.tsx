@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Decide from "@/components/Decide";
 import Icon from "@/components/Icons";
-import { kindOf, target } from "@/components/steps";
+import { canRemember, kindOf, target } from "@/components/steps";
 import { useCall } from "@/lib/call/useCall";
 import CallFace from "./CallFace";
 
@@ -133,7 +133,7 @@ export default function CallScreen({ convId, title, from, minimized, onMinimize,
                 <AnimatePresence>{c.ask && (
                   <motion.div key={c.ask.id} className="xcall-ask" initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 60, opacity: 0 }} transition={{ type: "spring", stiffness: 360, damping: 30 }}>
                     <Decide icon={kindOf(c.ask).icon} verb={kindOf(c.ask).verb} target={c.ask.name === "bash" ? undefined : target(c.ask)} cmd={c.ask.name === "bash" ? String((c.ask.args as { command?: string }).command ?? "") : undefined}
-                      sub="Say yes or no, or tap" onDecide={(d) => c.decide(d)} />
+                      sub="Say yes or no, or tap" session={canRemember(c.ask)} onDecide={(d) => c.decide(d)} />
                   </motion.div>)}</AnimatePresence>
                 {c.error && <div className="banner" role="alert">{c.error}</div>}
                 <div className="xcall-ctl">

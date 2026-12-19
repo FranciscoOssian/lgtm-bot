@@ -67,7 +67,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
         setMsgs((m) => { const l = m[m.length - 1]; if (!l) return m; const c = [...m];
           c[c.length - 1] = { ...l, tool_calls: [...l.tool_calls.filter((t) => t.id !== ev.id), { id: ev.id, name: ev.name, args: ev.args }] }; return c; }); break;
       case "approval_request":
-        setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true } : t)) }))); break;
+        setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true, access: ev.access } : t)) }))); break;
       case "tool_result":
         setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: false, result: ev.result, is_error: ev.is_error, duration_ms: ev.duration_ms } : t)) })));
         setQuestion((q) => (q && q.id === ev.id ? null : q)); break;
