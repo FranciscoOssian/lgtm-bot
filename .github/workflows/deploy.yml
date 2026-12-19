@@ -42,11 +42,14 @@ jobs:
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # Docker image names must be lowercase; the owner is not.
+          IMAGE_NS="$(printf '%s' "$IMAGE_NS" | tr '[:upper:]' '[:lower:]')"
           short="${IMAGE_TAG:0:7}"
           docker build -t "$IMAGE_NS-back:$short" --build-arg "REGISTRY_URL=${REGISTRY_URL:-}" ./back
           docker build -t "$IMAGE_NS-front:$short" ./front
           docker push "$IMAGE_NS-back:$short"
           docker push "$IMAGE_NS-front:$short"
+          echo "IMAGE_NS=$IMAGE_NS" >> "$GITHUB_ENV"
           echo "IMAGE_TAG=$short" >> "$GITHUB_ENV"
 
       - name: Deploy to the VPS
@@ -58,11 +61,11 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FRONTEND_ORIGINS: ${{ secrets.FRONTEND_ORIGINS }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
-          IMAGE_NS: ghcr.io/${{ github.repository_owner }}/lgtm-bot
         run: |
           set -euo pipefail
           key="$(mktemp)"; printf '%s\n' "$SSH_KEY" > "$key"; chmod 600 "$key"
           export SSH_KEY="$key"
+          export IMAGE_NS="$(printf '%s' "ghcr.io/${{ github.repository_owner }}/lgtm-bot" | tr '[:upper:]' '[:lower:]')"
           export IMAGE_TAG="${IMAGE_TAG:-$(git rev-parse --short=7 HEAD)}"
           [ -n "${REMOTE_DIR:-}" ] || unset REMOTE_DIR
           ./deploy/deploy.sh --registry --yes agent

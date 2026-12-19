@@ -116,14 +116,17 @@ project_tag() { # short commit sha of the repo (or IMAGE_TAG)
   (cd "$REPO_DIR" && git rev-parse --short=7 HEAD 2>/dev/null || date +%s)
 }
 
-image_ns() { # registry namespace: ghcr.io/<owner>/lgtm-bot
-  [ -n "$IMAGE_NS" ] && { printf '%s\n' "$IMAGE_NS"; return; }
-  local owner=""
-  if [ -n "$REPO_DIR" ] && [ -d "$REPO_DIR/.git" ]; then
-    owner="$(cd "$REPO_DIR" && git remote get-url origin 2>/dev/null | sed -n 's#.*github.com[:/]\([^/]*\)/.*#\1#p')"
+image_ns() { # registry namespace: ghcr.io/<owner>/lgtm-bot (lowercase: Docker image names cannot have capitals)
+  local ns="${IMAGE_NS:-}"
+  if [ -z "$ns" ]; then
+    local owner=""
+    if [ -n "$REPO_DIR" ] && [ -d "$REPO_DIR/.git" ]; then
+      owner="$(cd "$REPO_DIR" && git remote get-url origin 2>/dev/null | sed -n 's#.*github.com[:/]\([^/]*\)/.*#\1#p')"
+    fi
+    [ -n "$owner" ] || owner="${GITHUB_REPOSITORY_OWNER:-owner}"
+    ns="ghcr.io/$owner/lgtm-bot"
   fi
-  [ -n "$owner" ] || owner="${GITHUB_REPOSITORY_OWNER:-}"
-  printf 'ghcr.io/%s/lgtm-bot\n' "${owner:-owner}"
+  printf '%s\n' "$ns" | tr '[:upper:]' '[:lower:]'
 }
 
 list_pubkeys() { # prints "<keyfile>\t<comment>" lines
