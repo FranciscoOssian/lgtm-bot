@@ -1,5 +1,6 @@
 """TTS: config never returns keys, unknown engines fail clearly, the cache answers repeats, Kokoro reports its download state."""
 import asyncio
+
 from app import tts
 
 
@@ -27,6 +28,9 @@ def test_cache_answers_repeats(monkeypatch):
 
 
 def test_wav_encoding():
-    import numpy as np, io, wave
+    import io
+    import wave
+
+    import numpy as np
     with wave.open(io.BytesIO(tts._wav(np.zeros(2400), 24000))) as w:
         assert w.getframerate() == 24000 and w.getnframes() == 2400

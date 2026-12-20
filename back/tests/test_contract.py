@@ -1,5 +1,7 @@
 """Contract guard (no DB needed): the committed OpenAPI snapshot must match the code, and every operation must be typed and secured."""
-import json, os, subprocess, sys
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

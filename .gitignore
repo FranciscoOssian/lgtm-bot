@@ -14,3 +14,5 @@ front/tools/readme/events.json
 front/tools/readme/audio/
 back/registry.json
 back/registry.tmp
+.ruff_cache/
+.pytest_cache/

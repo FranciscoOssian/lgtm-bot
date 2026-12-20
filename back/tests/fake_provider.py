@@ -1,5 +1,6 @@
 """Tiny OpenAI-compatible fake used for local verification (no real API keys needed)."""
 import json
+
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 

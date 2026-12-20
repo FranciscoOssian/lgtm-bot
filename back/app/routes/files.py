@@ -1,7 +1,9 @@
 """The agent's workspace ("its computer"): browse, preview, download. Confined to WORKSPACE_DIR."""
 import mimetypes
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+
 from ..config import get_settings
 from ..schemas import FileContent, FileEntry
 

@@ -25,8 +25,7 @@ def _task(**kw):
 def test_update_and_delete(monkeypatch):
     store = {"t1": _task()}
     monkeypatch.setattr(builtin, "SessionLocal", lambda: FakeSession(store))
-    import app.scheduler as sch
-    monkeypatch.setattr(sch, "compute_next", lambda t: "NEXT")
+    monkeypatch.setattr(builtin, "compute_next", lambda t: "NEXT")
     ctx = SimpleNamespace(tz="America/Fortaleza")
     out = asyncio.run(builtin.update_task({"id": "t1", "cron": "30 8 * * 1-5", "enabled": True}, ctx))
     assert store["t1"].cron == "30 8 * * 1-5" and store["t1"].timezone == "America/Fortaleza" and "updated" in out

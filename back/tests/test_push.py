@@ -1,10 +1,14 @@
 """Web Push: VAPID key generation, RFC 8291 encryption round-trip, and subscription/send behavior with a fake push service."""
-import base64, json, os
+import asyncio
+import base64
+import json
+import os
+
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app import webpush
 
@@ -97,3 +101,24 @@ async def test_malformed_subscription_does_not_raise():
     v = webpush.Vapid(*webpush.generate_keys(), "mailto:a@b.c")
     status, err = await webpush.send_one({"endpoint": "https://push.example/x", "p256dh": "not-a-key", "auth": "!!"}, {"title": "t"}, v)
     assert status is None and err
+
+
+@pytest.mark.asyncio
+async def test_push_notification_queues_the_fan_out(monkeypatch):
+    """push_notification is fire-and-forget and reaches app.push.notify_devices (not a route module)."""
+    from app import push as push_service
+    sent = []
+
+    async def fake_notify(payload):
+        sent.append(payload)
+
+    monkeypatch.setattr(push_service, "notify_devices", fake_notify)
+    push_service.push_notification("Task done", "All good", "/c/1", "task")
+    await asyncio.gather(*list(push_service._running))
+    assert sent == [{"title": "Task done", "body": "All good", "link": "/c/1", "tag": "task"}]
+
+
+@pytest.mark.asyncio
+async def test_push_notification_is_a_noop_without_an_event_loop():
+    from app import push as push_service
+    push_service.push_notification("x", "y")  # outside asyncio.run: must not raise

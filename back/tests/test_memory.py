@@ -3,7 +3,6 @@ import asyncio
 from types import SimpleNamespace
 
 from app import memory
-from app.models import Conversation, Message
 
 
 def _msg(seq, role, text="", tool_calls=None):
@@ -92,7 +91,6 @@ def test_cap_words_keeps_newest_within_budget():
 
 
 def test_pinned_memories_always_present_and_bounded():
-    from app import agent
 
     rows = [SimpleNamespace(id=f"m{i}", kind="procedural" if i == 0 else "profile", text=("word " * 50) + f"#{i}", updated_at=None) for i in range(12)]
 
@@ -140,7 +138,6 @@ async def _noop():
 
 def test_anthropic_blocks_and_history_breakpoint():
     from app import providers
-    spec = providers.ProviderSpec("anthropic", "http://x", "k", "claude")
     blocks = [{"text": "STABLE", "cache": True}, {"text": "VOLATILE", "cache": False}]
     sys_blocks = providers._an_system(blocks)
     assert sys_blocks == [{"type": "text", "text": "STABLE", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "VOLATILE"}]

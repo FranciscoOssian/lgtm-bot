@@ -1,8 +1,10 @@
 """MCP client. One short-lived connection per operation (robust, simple; slower for stdio servers - documented)."""
 import asyncio
 from contextlib import asynccontextmanager
+
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
 from ..security import decrypt_json
 from .base import ToolError, truncate
 

@@ -1,15 +1,16 @@
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from ..agent import MANAGER, start_run
-from ..db import get_session
 from ..core import main_conversation_id
-from ..db import SessionLocal
+from ..db import get_session
 from ..models import Conversation, Message
 from ..schemas import ConversationDetail, ConversationOut, MainThread, Ok, RunStarted
 

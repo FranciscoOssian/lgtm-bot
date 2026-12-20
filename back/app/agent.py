@@ -1,23 +1,49 @@
 """Agent harness: LangGraph executes the loop; everything around it (limits, permissions, context, tracing,
 cancellation, approvals, persistence) is ours. One run = one background asyncio task, independent of HTTP requests."""
-import asyncio, json, logging, time, uuid
+import asyncio
+import json
+import logging
+import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
 from typing import Any, TypedDict
+from zoneinfo import ZoneInfo
+
 from langgraph.graph import END, StateGraph
 from sqlalchemy import select
+
+from . import runtime as _runtime
 from .config import get_settings
-from .core import emit_event, get_rules, get_setting, record_usage, route_model, spec_for, DEFAULT_RULES
+from .core import (
+    DEFAULT_RULES,
+    emit_event,
+    get_rules,
+    record_usage,
+    route_model,
+    spec_for,
+)
 from .db import SessionLocal
-from .memory import maybe_extract, maybe_summarize, pinned_memories, search_memory, should_retrieve
+from .memory import (
+    maybe_extract,
+    maybe_summarize,
+    pinned_memories,
+    search_memory,
+    should_retrieve,
+)
 from .models import Conversation, McpServer, Message, TaskRun
 from .providers import ProviderError, stream_chat
+from .push import push_notification
 from .tools.base import Tool, ToolContext, ToolError, truncate
 from .tools.builtin import BUILTIN, mcp_tools_for
 
 FS_WRITE = {"write_file", "edit_file"}
 log = logging.getLogger(__name__)
+
+
+def _register_runtime() -> None:
+    """The scheduler reaches the agent runtime through app.runtime (it cannot import this module: cycle)."""
+    _runtime.bind(lambda *a, **kw: start_run(*a, **kw))
 
 
 # ------------------------------------------------------------------ run registry
@@ -445,7 +471,6 @@ async def run_tools(state: S, config) -> S:
                                        "unattended": run.headless, "ts": time.time()}
                 await run.emit({"type": "approval_request", "id": call["id"], "name": name, "args": args, "access": tool.access})
                 if run.headless:  # unattended runs wait in the Inbox: reach the user's phone even with the app closed
-                    from .routes.push_hooks import push_notification
                     push_notification("Approval needed", f"{name}: {truncate(json.dumps(args), 180)}", "/", "approval")
                 if run.headless and rc.task_run_id:
                     async with SessionLocal() as s2:
@@ -627,3 +652,6 @@ async def _execute(rc: RC, history: list) -> None:
     if not run.headless and rc.only_tools is None:
         asyncio.create_task(maybe_extract(rc.conv_id))
         asyncio.create_task(maybe_summarize(rc.conv_id, get_settings().history_token_budget))
+
+
+_register_runtime()

@@ -16,9 +16,17 @@ import ipaddress
 import re
 import socket
 import time
-from html.parser import HTMLParser
 from dataclasses import dataclass
-from urllib.parse import parse_qs, quote_plus, unquote, urlencode, urljoin, urlparse, urlunparse
+from html.parser import HTMLParser
+from urllib.parse import (
+    parse_qs,
+    quote_plus,
+    unquote,
+    urlencode,
+    urljoin,
+    urlparse,
+    urlunparse,
+)
 
 import httpx
 

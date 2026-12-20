@@ -1,21 +1,55 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import oauth, registry, stt, tts
 from ..config import get_settings
 from ..core import get_setting, put_setting
 from ..db import get_session
 from ..memory import reembed_all, save_memory, search_memory
-from ..models import Conversation, Event, McpServer, Memory, Notification, Task, TaskRun, Usage
+from ..models import (
+    Conversation,
+    Event,
+    McpServer,
+    Memory,
+    Notification,
+    Task,
+    TaskRun,
+    Usage,
+)
 from ..scheduler import compute_next, run_task
-from ..schemas import (BriefState, EventOut, HomeOut, McpServerOut, MemoryOut, NotificationOut, Ok, PendingApproval, Reembedded,
-                       OAuthFinishIn, OAuthStartIn, OAuthStartOut, RegistryConfig, RegistryConfigIn, RegistryList, SttStatus, SttTicket, Started, TaskOut, TaskRunOut, TtsIn, TtsStatus, TtsVoices, UsageSummary)
-from .. import oauth, registry, stt, tts
-import httpx
-from fastapi.responses import Response
+from ..schemas import (
+    EventOut,
+    HomeOut,
+    McpServerOut,
+    MemoryOut,
+    NotificationOut,
+    OAuthFinishIn,
+    OAuthStartIn,
+    OAuthStartOut,
+    Ok,
+    PendingApproval,
+    Reembedded,
+    RegistryConfig,
+    RegistryConfigIn,
+    RegistryList,
+    Started,
+    SttStatus,
+    SttTicket,
+    TaskOut,
+    TaskRunOut,
+    TtsIn,
+    TtsStatus,
+    TtsVoices,
+    UsageSummary,
+)
 from ..security import encrypt_json, mint_ticket
 from ..tools import mcp_client
 

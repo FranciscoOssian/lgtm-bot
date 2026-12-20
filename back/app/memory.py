@@ -1,11 +1,22 @@
 """Persistent memory: hybrid retrieval (FTS + embeddings, fused with RRF), dedupe, deferred extraction, summaries."""
-import json, re, time
+import json
+import re
+import time
+
 import numpy as np
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from .core import emit_event, get_setting, put_setting, record_usage, role_model_id, spec_for
+
+from .core import (
+    emit_event,
+    get_setting,
+    put_setting,
+    record_usage,
+    role_model_id,
+    spec_for,
+)
 from .db import SessionLocal
-from .models import Conversation, Memory, Message, now
+from .models import Conversation, Memory, Message
 from .providers import ProviderError, complete_text, embed_texts
 
 KINDS = {"profile", "episodic", "semantic", "project", "procedural"}

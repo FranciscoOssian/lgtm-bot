@@ -1,6 +1,5 @@
 """web_search / web_fetch: HTML cleaning (reweb ideas), URL normalization, SSRF guard, search parsing and fallbacks (no network)."""
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 

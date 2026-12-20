@@ -1,15 +1,20 @@
-import asyncio, hashlib, os, re, signal
-from pathlib import Path
+import asyncio
+import hashlib
+import os
+import re
+import signal
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from pathlib import Path
+
 import httpx
 from sqlalchemy import func, select
-from ..core import emit_event
+
 from ..db import SessionLocal
 from ..memory import save_memory, search_memory
 from ..models import Conversation, Memory, Message, Task
-from .base import Tool, ToolContext, ToolError, obj, truncate
+from ..schedule import compute_next
 from . import mcp_client
+from .base import Tool, ToolContext, ToolError, obj, truncate
 
 # ---------------------------------------------------------------- filesystem (confined to the workspace)
 
@@ -279,7 +284,8 @@ async def t_search_conversations(a, ctx):
 
 
 async def notify_user(a, ctx):
-    from ..notify import notify  # imported here: routes/ imports the agent, which imports this module
+    # Lazy: notify -> push -> models/db. Keeps this module free of the notification chain (no top-level cycle).
+    from ..notify import notify
     async with SessionLocal() as s:
         notify(s, a["title"], a.get("body", ""), f"/c/{ctx.conversation_id}", "notify")
         await s.commit()
@@ -287,7 +293,6 @@ async def notify_user(a, ctx):
 
 
 async def schedule_task(a, ctx):
-    from ..scheduler import compute_next
     t = Task(title=a["title"][:120], prompt=a["prompt"], trigger_type=a["trigger_type"], cron=a.get("cron"), interval_seconds=a.get("interval_seconds"),
              run_at=datetime.fromisoformat(a["run_at"]) if a.get("run_at") else None, timezone=ctx.tz, deliver="main")
     if t.trigger_type not in ("once", "cron", "interval", "condition", "manual"):
@@ -319,7 +324,6 @@ async def list_tasks(a, ctx):
 
 
 async def update_task(a, ctx):
-    from ..scheduler import compute_next
     async with SessionLocal() as s:
         t = await s.get(Task, a["id"])
         if not t:
@@ -397,6 +401,7 @@ async def suggest_connector(a, ctx):
     """Show a connect card in the chat for an app that isn't connected. The search runs here; the model only sends a few words and
     gets a few words back, so the catalog never enters the context."""
     import json
+
     from .. import registry
     need = str(a.get("need") or "")[:60].strip()
     items, _ = registry.cache.search(need, None, 3) if len(need) >= 2 else ([], 0)

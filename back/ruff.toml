@@ -1,0 +1,22 @@
+# Lint for the back-end. Run from back/:  ruff check  (or ../scripts/quality.sh)
+# The codebase is written in a compact one-line style; E501 (line length), E702/E701 (semicolons, one-line ifs),
+# B008 (FastAPI's Depends() in defaults) and the UP rewrites are deliberately not enforced.
+# What is enforced: pyflakes (F: dead imports, unused variables, undefined names), import sorting (I),
+# bugbear's real bugs (B) and a few modernizations (UP).
+target-version = "py312"
+line-length = 160
+extend-exclude = [".venv", "workspace", "docs"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+    "E501",  # line length is a style choice here; the compact style is intentional
+    "E701", "E702",  # one-line ifs / semicolons are used across the codebase
+    "E731",  # small lambda helpers (e.g. fake session factories in tests)
+    "E741",  # single-letter names like `l` are used in short loops
+    "B008",  # FastAPI dependency injection: Depends(...) in defaults
+    "B018",  # "ensure exists" expressions (e.g. st.workspace)
+    "B904",  # raise ... from inside except: existing handlers re-raise on purpose
+    "B905",  # zip() without strict= in a few places
+    "UP017", "UP041", "UP035", "UP007", "UP037",  # runtime annotations are evaluated by pydantic/FastAPI; keep them stable
+]

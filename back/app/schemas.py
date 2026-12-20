@@ -2,7 +2,8 @@
 (`python scripts/export_openapi.py`) and the front-end generates its TypeScript types from that snapshot. Change a shape here ⇒ regenerate the
 snapshot ⇒ the front-end diff shows exactly what to adapt. JSON is snake_case; timestamps are ISO-8601 strings; ids are opaque strings."""
 from typing import Annotated, Any, Literal, Union
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+
+from pydantic import BaseModel, Field, TypeAdapter
 
 
 class Ok(BaseModel):

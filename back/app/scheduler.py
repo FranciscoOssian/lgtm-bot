@@ -1,14 +1,19 @@
-"""Independent scheduler + background worker. Decides WHEN a task runs; the agent runtime decides HOW."""
+"""Independent scheduler + background worker. Decides WHEN a task runs; the agent runtime decides HOW.
+
+This module must not import app.agent at module level: agent -> tools.builtin -> schedule is a top-level chain, and
+an import of the agent here would close the cycle agent -> builtin -> scheduler -> agent. `run_task` gets the
+runtime's `start_run` through the registry (app.runtime), filled by the entry points that own the runtime.
+"""
 import asyncio
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
-from croniter import croniter
+from datetime import datetime, timezone
+
 from sqlalchemy import select
-from .agent import start_run
+
 from .core import agent_paused, emit_event, main_conversation_id
 from .db import SessionLocal
-from .notify import notify
 from .models import Conversation, Message, Task, TaskRun
+from .notify import notify
+from .schedule import compute_next  # re-exported: existing callers import it from here
 
 MAX_FAILURES = 3
 RUN_TIMEOUT = 1200
@@ -16,27 +21,6 @@ RUN_TIMEOUT = 1200
 
 def _utc() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def compute_next(t: Task, after: datetime | None = None) -> datetime | None:
-    after = after or _utc()
-    if t.trigger_type == "once":
-        if not t.run_at:
-            raise ValueError("run_at required")
-        return t.run_at
-    if t.trigger_type == "cron":
-        if not t.cron or not croniter.is_valid(t.cron):
-            raise ValueError("invalid cron expression")
-        try:
-            tz = ZoneInfo(t.timezone or "UTC")
-        except Exception:
-            raise ValueError("unknown timezone")
-        return croniter(t.cron, after.astimezone(tz)).get_next(datetime).astimezone(timezone.utc)
-    if t.trigger_type in ("interval", "condition"):
-        if not t.interval_seconds or t.interval_seconds < 300:
-            raise ValueError("interval_seconds must be >= 300")
-        return after + timedelta(seconds=t.interval_seconds)
-    return None  # manual / event
 
 
 async def recover() -> None:
@@ -65,6 +49,8 @@ async def run_task(task_id: str, trigger: str = "schedule") -> str | None:
     await emit_event("task", task_id, "task_run_start", {"run": tr.id, "trigger": trigger})
     error, output, usage = None, "", {}
     try:
+        # Filled by the entry points that own the agent runtime (agent/worker/main); see app/runtime.py.
+        from .runtime import start_run
         run = await start_run(conv.id, prompt, headless=True, model_id=model, max_iter=mi, token_budget=tb, task_run_id=tr.id, tz=tz)
         await asyncio.wait_for(run.task, RUN_TIMEOUT)
         output, usage = run.final_text, run.usage

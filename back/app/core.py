@@ -1,9 +1,11 @@
 """Shared services: events, model resolution/routing, usage accounting."""
 import re
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from .db import SessionLocal
-from .models import Event, ModelConfig, Provider, Setting, Usage, Conversation
+from .models import Conversation, Event, ModelConfig, Provider, Setting, Usage
 from .providers import ProviderSpec
 from .security import decrypt
 

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, runStreamUrl, tz } from "@/lib/api";
+import { api, tz } from "@/lib/api";
+import { consumeRunStream } from "@/lib/api/stream";
 import type { RunEvent, ToolCall } from "@/lib/types";
 import { kindOf, target } from "@/components/steps";
 import { getVoice, deviceLang, speechCtor, type VoiceCfg } from "@/lib/voice/config";
@@ -62,26 +63,16 @@ export function useCall(convId: string, onClose: () => void) {
     const ac = new AbortController(); r.abort = ac;
     const split = sentenceSplitter((s) => { r.spk?.say(s); });
     try {
-      const res = await fetch(runStreamUrl(runId), { signal: ac.signal, cache: "no-store" });
-      if (!res.ok || !res.body) throw new Error("stream unavailable");
-      const rd = res.body.getReader(), dec = new TextDecoder(); let b = "";
-      for (;;) {
-        const { done, value } = await rd.read(); if (done) break;
-        b += dec.decode(value, { stream: true }); let i;
-        while ((i = b.indexOf("\n\n")) >= 0) {
-          const line = b.slice(0, i).split("\n").find((l) => l.startsWith("data:")); b = b.slice(i + 2); if (!line) continue;
-          const ev = JSON.parse(line.slice(5)) as RunEvent | { type: "call_end"; reason?: string };
-          if (ev.type === "assistant_start") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); } r.said = ""; }
-          else if (ev.type === "text_delta") { r.said += ev.delta; split.push(ev.delta); }
-          else if (ev.type === "tool_call") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); r.said = ""; } const k = kindOf(ev as ToolCall); const t = `${k.verb} ${target(ev as ToolCall)}`.trim(); fly({ who: "step", text: t, icon: k.icon }); add({ who: "step", text: t, icon: k.icon }); }
-          else if (ev.type === "approval_request") {
-            const c = { id: ev.id, name: ev.name, args: ev.args, access: ev.access } as ToolCall; r.ask = c; setAsk(c); set("approval");
-          } else if (ev.type === "tool_result") { if (r.ask?.id === ev.id) { r.ask = null; setAsk(null); } }
-          else if (ev.type === "call_end") r.ending = true;
-          else if (ev.type === "error") setError(ev.message);
-          else if (ev.type === "done") ac.abort();
-        }
-      }
+      await consumeRunStream(runId, (ev) => {
+        if (ev.type === "assistant_start") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); } r.said = ""; }
+        else if (ev.type === "text_delta") { r.said += ev.delta; split.push(ev.delta); }
+        else if (ev.type === "tool_call") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); r.said = ""; } const k = kindOf(ev as ToolCall); const t = `${k.verb} ${target(ev as ToolCall)}`.trim(); fly({ who: "step", text: t, icon: k.icon }); add({ who: "step", text: t, icon: k.icon }); }
+        else if (ev.type === "approval_request") {
+          const c = { id: ev.id, name: ev.name, args: ev.args, access: ev.access } as ToolCall; r.ask = c; setAsk(c); set("approval");
+        } else if (ev.type === "tool_result") { if (r.ask?.id === ev.id) { r.ask = null; setAsk(null); } }
+        else if (ev.type === "call_end") r.ending = true;
+        else if (ev.type === "error") setError(ev.message);
+      }, { signal: ac.signal });
     } catch (e) { if ((e as Error).name !== "AbortError") setError(String((e as Error).message ?? e)); }
     split.flush();
     if (r.said.trim()) add({ who: "agent", text: r.said.trim() });

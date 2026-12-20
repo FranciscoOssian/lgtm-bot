@@ -2,7 +2,8 @@
 import { takeResume } from "@/lib/oauth/signin";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, runStreamUrl, tz } from "@/lib/api";
+import { api, tz } from "@/lib/api";
+import { consumeRunStream } from "@/lib/api/stream";
 import { msgOf } from "@/lib/ui";
 import { useVoice } from "@/lib/voice/useVoice";
 import { MicButton, VoiceStrip } from "@/components/voice/Mic";
@@ -84,19 +85,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
     runRef.current = runId; setRunning(true);
     const ac = new AbortController(); abortRef.current = ac;
     try {
-      const res = await fetch(runStreamUrl(runId), { signal: ac.signal, cache: "no-store" });
-      if (!res.ok || !res.body) throw new Error("stream unavailable");
-      const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
-      for (;;) {
-        const { done, value } = await reader.read(); if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i; while ((i = buf.indexOf("\n\n")) >= 0) {
-          const frame = buf.slice(0, i); buf = buf.slice(i + 2);
-          const line = frame.split("\n").find((l) => l.startsWith("data:")); if (!line) continue;
-          const ev = JSON.parse(line.slice(5)) as RunEvent; handle(ev);
-          if (ev.type === "done") ac.abort();
-        }
-      }
+      await consumeRunStream(runId, handle, { signal: ac.signal });
     } catch (e) { if ((e as Error).name !== "AbortError") setError(msgOf(e)); }
     setRunning(false); setQuestion(null); runRef.current = null; setTick((t) => t + 1);
     window.dispatchEvent(new Event("convs-changed"));

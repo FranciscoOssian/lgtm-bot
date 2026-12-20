@@ -4,9 +4,15 @@ Engines: Kokoro (open weights, runs inside this container, no key; model files ~
 releases into TTS_DIR) and three clouds that need a key: any OpenAI-compatible /audio/speech endpoint, ElevenLabs, Deepgram Aura.
 The browser's own speechSynthesis never reaches this module.
 """
-import asyncio, io, logging, os, wave
+import asyncio
+import io
+import logging
+import os
+import wave
 from collections import OrderedDict
+
 import httpx
+
 from .core import get_setting
 from .schemas import SttEngineStatus, TtsStatus
 from .security import decrypt

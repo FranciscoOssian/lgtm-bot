@@ -1,0 +1,36 @@
+[importlinter]
+root_package = app
+include_external_packages = False
+
+; Direction of the layers: HTTP routes are the outermost layer and nothing below them may import them.
+; The agent runtime, the scheduler, the tools, memory, core and the push fan-out must never reach into app.routes.
+; (Two violations used to exist: agent.py imported routes.push_hooks for push, and notify.py did the same; the
+; fan-out now lives in app.push and app/runtime hands the scheduler the agent's start_run without an import.)
+[importlinter:contract:routes-are-leaf]
+name = routes are a leaf layer
+type = forbidden
+source_modules =
+    app.agent
+    app.notify
+    app.scheduler
+    app.schedule
+    app.runtime
+    app.tools
+    app.memory
+    app.core
+    app.push
+    app.providers
+    app.registry
+    app.security
+    app.webpush
+    app.websearch
+    app.stt
+    app.tts
+    app.oauth
+    app.worker
+    app.models
+    app.db
+    app.config
+    app.schemas
+forbidden_modules =
+    app.routes

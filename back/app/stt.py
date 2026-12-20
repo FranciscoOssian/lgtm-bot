@@ -3,11 +3,16 @@
 Two server-side engines: Deepgram (cloud, needs an API key) and Whisper through faster-whisper (runs inside this container, no key, audio never leaves
 the machine). The browser-only engines (built-in Web Speech, Whisper in the page) never reach this module.
 """
-import asyncio, json, logging, os, time
+import asyncio
+import json
+import logging
+import os
 from typing import Any, Protocol
 from urllib.parse import urlencode
+
 from fastapi import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
+
 from .config import get_settings
 from .core import get_setting
 from .db import SessionLocal

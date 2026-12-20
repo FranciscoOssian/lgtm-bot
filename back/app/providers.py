@@ -5,9 +5,11 @@ Neutral messages:
   {"role":"assistant","text":str,"tool_calls":[{"id","name","args":dict,"result":str|None,"is_error":bool}]}
 Stream events (dicts): text | reasoning | tool_call | usage | stop
 """
-import asyncio, json
+import asyncio
+import json
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator
+
 import httpx
 
 NO_RESULT = "[no result: the run was interrupted before this tool finished]"

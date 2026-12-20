@@ -1,0 +1,88 @@
+"""Web Push fan-out and the fire-and-forget hook used by notifications and approvals.
+
+This module is the only place outside routes/push.py that knows how to reach the user's devices, so notification sites
+(app.notify, the agent's approval flow) never import a route module. All pushes are best-effort: a push failure is
+logged and never breaks the run or the request that created the notification.
+"""
+import asyncio
+import logging
+
+from sqlalchemy import select
+
+from . import webpush
+from .db import SessionLocal
+from .models import PushSubscription
+
+log = logging.getLogger("push")
+_running: set[asyncio.Task] = set()  # asyncio only holds weak references to tasks; without this a push can be collected before it is sent
+
+
+def push_notification(title: str, body: str = "", link: str | None = None, tag: str | None = None) -> None:
+    """Queue a push for a notification that was just stored. Safe to call from anywhere (fire and forget)."""
+    payload = {"title": title[:120], "body": (body or "")[:300], "link": link or "/", "tag": tag or "notification"}
+    try:
+        task = asyncio.get_running_loop().create_task(_send(payload))
+        _running.add(task)
+        task.add_done_callback(_running.discard)
+    except RuntimeError:  # no event loop (scripts/tests): skip
+        pass
+
+
+async def _send(payload: dict) -> None:
+    try:
+        await notify_devices(payload)
+    except Exception as e:  # noqa: BLE001 - a push failure must never break the caller
+        log.warning("push notification failed: %s", e)
+
+
+def _sub_dict(p: PushSubscription) -> dict:
+    return {"id": p.id, "endpoint": p.endpoint, "p256dh": p.p256dh, "auth": p.auth}
+
+
+async def send_to_subs(subs: list[dict], payload: dict) -> dict:
+    """Send one payload to each subscription. Deactivates gone (404/410) subscriptions. Never raises."""
+    v = webpush.Vapid.from_settings()
+    if not v:
+        return {"sent": 0, "failed": 0, "removed": 0, "errors": ["VAPID keys are not configured"]}
+    sent = failed = removed = 0
+    errors: list[str] = []
+    for sub in subs:
+        status, err = await webpush.send_one(sub, payload, v)
+        if status is not None and 200 <= status < 300:
+            sent += 1
+        elif status in (404, 410):
+            removed += 1
+            try:
+                async with SessionLocal() as s:
+                    row = await s.get(PushSubscription, sub["id"])
+                    if row:
+                        row.active = False
+                        row.last_error = f"gone ({status})"
+                        await s.commit()
+            except Exception as e:  # noqa: BLE001 - cleanup must never break the caller
+                log.warning("push cleanup failed: %s", e)
+        else:
+            failed += 1
+            errors.append(f"{status or 'network'}: {err}")
+            try:
+                async with SessionLocal() as s:
+                    row = await s.get(PushSubscription, sub["id"])
+                    if row:
+                        row.last_error = (err or f"HTTP {status}")[:500]
+                        await s.commit()
+            except Exception:  # noqa: BLE001
+                pass
+    return {"sent": sent, "failed": failed, "removed": removed, "errors": errors[:5]}
+
+
+async def notify_devices(payload: dict) -> None:
+    """Best-effort push to every active device. Runs in the background; failures are logged, never raised."""
+    try:
+        async with SessionLocal() as s:
+            rows = (await s.execute(select(PushSubscription).where(PushSubscription.active.is_(True)))).scalars().all()
+        if rows:
+            res = await send_to_subs([_sub_dict(x) for x in rows], payload)
+            if res["failed"] or res["removed"]:
+                log.info("push result: %s", res)
+    except Exception as e:  # noqa: BLE001 - a push failure must never break the run that triggered it
+        log.warning("push fan-out failed: %s", e)

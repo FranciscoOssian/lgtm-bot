@@ -1,15 +1,25 @@
-"""Web Push: VAPID public key, device subscriptions, a test send, and the fan-out used by notifications."""
+"""Web Push routes: VAPID public key, device subscriptions and a test send.
+
+The fan-out lives in app/push.py (it has no HTTP concerns and is called from the agent and from notifications).
+"""
 import logging
 from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import push as push_service
 from .. import webpush
-from ..config import get_settings
-from ..db import SessionLocal, get_session
+from ..db import get_session
 from ..models import PushSubscription
-from ..schemas import Ok, PushConfigOut, PushSubscribeIn, PushSubscribeOut, PushTestResult
+from ..schemas import (
+    Ok,
+    PushConfigOut,
+    PushSubscribeIn,
+    PushSubscribeOut,
+    PushTestResult,
+)
 
 r = APIRouter()
 log = logging.getLogger("push")
@@ -69,58 +79,5 @@ async def push_test(s: AsyncSession = Depends(get_session)):
     rows = (await s.execute(select(PushSubscription).where(PushSubscription.active.is_(True)))).scalars().all()
     if not rows:
         raise HTTPException(404, "no active push subscription; enable notifications on this device first")
-    return await send_to_subs([_sub_dict(x) for x in rows], {"title": "Test notification", "body": "Push is working on this device.", "link": "/settings/agent", "tag": "push-test"})
-
-
-# ------------------------------------------------------------------ fan-out used by notifications/approvals
-def _sub_dict(p: PushSubscription) -> dict:
-    return {"id": p.id, "endpoint": p.endpoint, "p256dh": p.p256dh, "auth": p.auth}
-
-
-async def send_to_subs(subs: list[dict], payload: dict) -> dict:
-    """Send one payload to each subscription. Deactivates gone (404/410) subscriptions. Never raises."""
-    v = webpush.Vapid.from_settings()
-    if not v:
-        return {"sent": 0, "failed": 0, "removed": 0, "errors": ["VAPID keys are not configured"]}
-    sent = failed = removed = 0
-    errors: list[str] = []
-    for sub in subs:
-        status, err = await webpush.send_one(sub, payload, v)
-        if status is not None and 200 <= status < 300:
-            sent += 1
-        elif status in (404, 410):
-            removed += 1
-            try:
-                async with SessionLocal() as s:
-                    row = await s.get(PushSubscription, sub["id"])
-                    if row:
-                        row.active = False
-                        row.last_error = f"gone ({status})"
-                        await s.commit()
-            except Exception as e:  # noqa: BLE001 - cleanup must never break the caller
-                log.warning("push cleanup failed: %s", e)
-        else:
-            failed += 1
-            errors.append(f"{status or 'network'}: {err}")
-            try:
-                async with SessionLocal() as s:
-                    row = await s.get(PushSubscription, sub["id"])
-                    if row:
-                        row.last_error = (err or f"HTTP {status}")[:500]
-                        await s.commit()
-            except Exception:  # noqa: BLE001
-                pass
-    return {"sent": sent, "failed": failed, "removed": removed, "errors": errors[:5]}
-
-
-async def notify_devices(payload: dict) -> None:
-    """Best-effort push to every active device. Runs in the background; failures are logged, never raised."""
-    try:
-        async with SessionLocal() as s:
-            rows = (await s.execute(select(PushSubscription).where(PushSubscription.active.is_(True)))).scalars().all()
-        if rows:
-            res = await send_to_subs([_sub_dict(x) for x in rows], payload)
-            if res["failed"] or res["removed"]:
-                log.info("push result: %s", res)
-    except Exception as e:  # noqa: BLE001 - a push failure must never break the run that triggered it
-        log.warning("push fan-out failed: %s", e)
+    return await push_service.send_to_subs([push_service._sub_dict(x) for x in rows],
+                                           {"title": "Test notification", "body": "Push is working on this device.", "link": "/settings/agent", "tag": "push-test"})

@@ -1,6 +1,10 @@
 """The app must start: run the real lifespan (DB init, warnings, background tasks) against the configured database, if one is reachable."""
-import asyncio, inspect, os
+import asyncio
+import inspect
+import os
+
 import pytest
+
 from app import main
 
 

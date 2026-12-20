@@ -1,25 +1,28 @@
+import asyncio
+import hmac
 import logging
-import asyncio, hmac
 from contextlib import asynccontextmanager
+
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy import select
+
+from . import registry
 from .config import get_settings
 from .core import get_setting
 from .db import SessionLocal, init_db
 from .models import Task
-from . import registry
-from .routes import chat, data, files, push, settings as settings_routes
+from .routes import chat, data, files, push
+from .routes import settings as settings_routes
 from .scheduler import run_task, run_worker
-from .schemas import Accepted, Ok, RUN_EVENT_ADAPTER
+from .schemas import RUN_EVENT_ADAPTER, Accepted, Ok
 from .security import require_api_key
 from .stt import stt_socket
 
 
 async def _warn_unreadable_keys() -> None:
     """The commonest setup trap: a new .env (new SECRET_KEY) on an old database volume. Say it plainly in the logs; the UI says it too."""
-    from sqlalchemy import select
     from .db import SessionLocal
     from .models import Provider
     from .security import decrypt

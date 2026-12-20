@@ -1,14 +1,30 @@
+from typing import Literal
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from ..core import get_rules, get_setting, put_setting, spec_for
 from ..db import get_session
 from ..models import ModelConfig, Provider
-from ..providers import ProviderError, ProviderSpec, complete_text
-from ..schemas import AgentConfig, ModelOut, ModelTestResult, Ok, PresetOut, ProviderOut, RolesConfig, RoutingConfig, RulesConfig, SttConfigIn, SttConfigOut, TtsConfigIn, TtsConfigOut
+from ..providers import ProviderError, complete_text
+from ..schemas import (
+    AgentConfig,
+    ModelOut,
+    ModelTestResult,
+    Ok,
+    PresetOut,
+    ProviderOut,
+    RolesConfig,
+    RoutingConfig,
+    RulesConfig,
+    SttConfigIn,
+    SttConfigOut,
+    TtsConfigIn,
+    TtsConfigOut,
+)
 from ..security import decrypt, encrypt, mask
 
 r = APIRouter()

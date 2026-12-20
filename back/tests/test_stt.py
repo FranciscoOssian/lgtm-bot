@@ -1,7 +1,9 @@
 """Local Whisper adapter, no model, no network: a fake model + fake WebSocket check the utterance logic (partials, pause -> final, stop -> flush)."""
 import asyncio
 import json
+
 import numpy as np
+
 from app import stt
 
 

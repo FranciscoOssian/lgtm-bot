@@ -34,9 +34,16 @@ The back-end owns all behavior; the front-end is a **pure client of the OpenAPI 
 ./setup.sh                                  # writes .env with random API_KEY / SECRET_KEY (once)
 docker compose up -d --build                # db + back + front (see README for external Postgres)
 
+# quality gate (from the repo root; back deps: pip install -r requirements.txt + ruff + import-linter)
+scripts/quality.sh fast                     # ruff (back) + tsc (front)
+scripts/quality.sh full                     # fast + import-linter + contract + unit tests + next build + browser smoke
+
 # back (cd back)
 pip install -r requirements.txt
+ruff check                                  # ruff.toml: E,F,I,B,UP (compact-style rules ignored)
+lint-imports                                # .importlinter: routes/ is a leaf layer
 pytest tests/test_contract.py               # contract guard (no DB needed)
+pytest tests/test_agent_behavior.py         # agent permissions / run_tools / loop limits (no DB)
 python tests/e2e.py                         # end-to-end against Postgres + fake provider (see STATUS.md)
 python scripts/export_openapi.py [--check]  # write / verify ../docs/api/openapi.v1.json
 
@@ -65,5 +72,5 @@ npm run skills:sync        # mirror .agents/skills to other agent tools' folders
 
 ## Where things live
 
-`back/app/{main,agent,core,memory,scheduler,worker,security,schemas,config}.py` · `back/app/routes/*` · `back/app/tools/*` · `back/tests/*` ·
-`front/src/app/**` (routes) · `front/src/components/*` · `front/src/lib/{api/*,ui.tsx,types.ts,dictation.ts}` · `front/tools/{mock-api,verify}` · `scripts/*`.
+`back/app/{main,agent,core,memory,scheduler,schedule,runtime,push,notify,worker,security,schemas,config}.py` · `back/app/routes/*` · `back/app/tools/*` · `back/tests/*` ·
+`front/src/app/**` (routes) · `front/src/components/*` · `front/src/lib/{api/*,ui.tsx,types.ts,dictation.ts}` · `front/src/lib/api/stream.ts` (the only SSE consumer) · `front/tools/{mock-api,verify}` · `scripts/*`.

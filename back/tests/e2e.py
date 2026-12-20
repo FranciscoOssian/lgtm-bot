@@ -1,4 +1,6 @@
-import json, sys, time
+import json
+import time
+
 import httpx
 
 B = "http://127.0.0.1:8000/api"

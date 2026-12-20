@@ -2,7 +2,10 @@
    python scripts/export_openapi.py            # regenerate (keeps the old one as openapi.v1.previous.json when it changed)
    python scripts/export_openapi.py --check    # exit 1 if the snapshot is stale (used by tests/test_contract.py and CI)
 Needs no database and no secrets."""
-import json, os, shutil, sys
+import json
+import os
+import shutil
+import sys
 from pathlib import Path
 
 os.environ.setdefault("SECRET_KEY", "export")
