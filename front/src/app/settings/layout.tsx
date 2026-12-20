@@ -8,6 +8,15 @@ import { getVoice } from "@/lib/voice/config";
 
 const VOICE_NAME = { browser: "This browser", whisper: "Whisper on your computer", deepgram: "Deepgram" } as const;
 
+/** Tiny footer: when this front-end bundle was built (NEXT_PUBLIC_BUILD_TIME, set at build time; see next.config.mjs). */
+function BuildStamp() {
+  const raw = process.env.NEXT_PUBLIC_BUILD_TIME;
+  if (!raw) return null;
+  const d = new Date(raw);
+  const text = Number.isNaN(d.getTime()) ? raw : `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  return <p className="xset-built" title={raw}>built {text}</p>;
+}
+
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname(), router = useRouter();
   const section = path.split("/")[2] ?? "";
@@ -30,6 +39,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
       <nav className="xset-nav" aria-label="Settings">
         <h1>Settings</h1>
         <Group>{rows.map((r) => <Row key={r.id} href={"/settings/" + r.id} icon={r.icon} title={r.title} sub={r.sub} dot={r.dot} chev className={section === r.id ? "on" : ""} />)}</Group>
+        <BuildStamp />
       </nav>
       <div className="xset-body">{children}</div>
     </div>

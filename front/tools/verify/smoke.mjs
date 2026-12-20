@@ -268,6 +268,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       for (const rm of ["no-preference", "reduce"]) {
         await page.emulateMedia({ reducedMotion: rm });
         await page.goto(BASE + "/settings/models", { waitUntil: "networkidle" });
+        if (!(await page.locator(".xset-built").count()) || !/built /.test(await page.locator(".xset-built").innerText())) fail(`${name}: build time missing on Settings`);
         await page.click(".xrow:has-text('Demo chat') .xhit").catch(() => fail(`${name}: model row missing`)); await page.waitForTimeout(450);
         await page.click("[role=dialog] .xrow:has-text('Check that it works') .xhit").catch(() => fail(`${name}: check row missing`)); await page.waitForTimeout(400);
         await spinnerMoves(page, `${name}/${rm} model check`);

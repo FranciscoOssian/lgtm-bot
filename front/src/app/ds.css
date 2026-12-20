@@ -159,6 +159,7 @@
 .xset-nav{display:flex;flex-direction:column;gap:14px;position:sticky;top:36px;align-self:start}
 .xset-nav h1{font-size:28px;padding:0 6px}
 .xset-nav .xrow.on{background:var(--panel2)}
+.xset-built{margin:0;padding:0 6px;font-size:10.5px;line-height:1.3;color:var(--muted);opacity:.7;font-variant-numeric:tabular-nums}
 .xset-body{min-width:0;display:flex;flex-direction:column;gap:22px;animation:xin .3s var(--ease)}
 .xset-body .xhead h1{font-size:24px}
 .xform{display:flex;flex-direction:column;gap:14px;padding:16px}

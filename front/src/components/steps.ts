@@ -3,7 +3,7 @@ import type { ToolCall } from "@/lib/types";
 /** What a tool step IS, said with an icon first and a few words only where the icon is not enough. */
 export const KIND: Record<string, { icon: string; verb: string }> = {
   read_file: { icon: "file", verb: "Read" }, write_file: { icon: "edit", verb: "Write" }, edit_file: { icon: "edit", verb: "Edit" }, list_dir: { icon: "folder", verb: "Look in" },
-  grep: { icon: "search", verb: "Search files for" }, bash: { icon: "term", verb: "Run" }, web_fetch: { icon: "globe", verb: "Open" }, todo_write: { icon: "list", verb: "Plan" },
+  grep: { icon: "search", verb: "Search files for" }, bash: { icon: "term", verb: "Run" }, web_search: { icon: "search", verb: "Search the web for" }, web_fetch: { icon: "globe", verb: "Open" }, todo_write: { icon: "list", verb: "Plan" },
   search_memory: { icon: "brain", verb: "Recall" }, save_memory: { icon: "brain", verb: "Remember" }, update_memory: { icon: "brain", verb: "Update memory" }, invalidate_memory: { icon: "brain", verb: "Forget" },
   search_conversations: { icon: "history", verb: "Search past chats for" }, notify_user: { icon: "bell", verb: "Notify you" }, schedule_task: { icon: "calclock", verb: "Schedule" },
   list_tasks: { icon: "calclock", verb: "Check your tasks" }, update_task: { icon: "calclock", verb: "Change task" }, delete_task: { icon: "calclock", verb: "Delete task" },
