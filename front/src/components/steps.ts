@@ -7,14 +7,14 @@ export const KIND: Record<string, { icon: string; verb: string }> = {
   search_memory: { icon: "brain", verb: "Recall" }, save_memory: { icon: "brain", verb: "Remember" }, update_memory: { icon: "brain", verb: "Update memory" }, invalidate_memory: { icon: "brain", verb: "Forget" },
   search_conversations: { icon: "history", verb: "Search past chats for" }, notify_user: { icon: "bell", verb: "Notify you" }, schedule_task: { icon: "calclock", verb: "Schedule" },
   list_tasks: { icon: "calclock", verb: "Check your tasks" }, update_task: { icon: "calclock", verb: "Change task" }, delete_task: { icon: "calclock", verb: "Delete task" },
-  follow_up: { icon: "timer", verb: "Come back to this" }, mcp_load_tools: { icon: "plug", verb: "Connect" }, suggest_connector: { icon: "plug", verb: "Suggest connecting" }, ask_user: { icon: "msg", verb: "Ask you" },
+  compact_context: { icon: "history", verb: "Compact context" }, follow_up: { icon: "timer", verb: "Come back to this" }, mcp_search_tools: { icon: "search", verb: "Find tools for" }, mcp_load_tools: { icon: "plug", verb: "Activate tools" }, suggest_connector: { icon: "plug", verb: "Suggest connecting" }, ask_user: { icon: "msg", verb: "Ask you" },
 };
 export const kindOf = (c: ToolCall) => KIND[c.name] ?? (c.name.startsWith("mcp__") ? { icon: "plug", verb: c.name.replace(/^mcp__/, "").replace("__", " · ") } : { icon: "tool", verb: c.name.replaceAll("_", " ") });
 
 export function target(c: ToolCall): string {
   const a = (c.args ?? {}) as Record<string, unknown>;
   if (a.path === "." || a.path === "" || a.path === "./") return a.recursive ? "the workspace (all folders)" : "the workspace";
-  const v = a.command ?? a.path ?? a.url ?? a.query ?? a.title ?? a.note ?? a.server ?? (typeof a.text === "string" ? a.text.slice(0, 80) : undefined) ?? (Array.isArray(a.todos) ? `${a.todos.length} items` : "");
+  const v = a.command ?? a.path ?? a.url ?? a.query ?? a.title ?? a.note ?? a.server ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.join(", ") : undefined) ?? (typeof a.text === "string" ? a.text.slice(0, 80) : undefined) ?? (Array.isArray(a.todos) ? `${a.todos.length} items` : "");
   return String(v ?? "");
 }
 export const stateOf = (c: ToolCall) => (c.awaiting ? "wait" : c.result == null ? "run" : c.is_error ? "err" : "ok");

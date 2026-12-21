@@ -382,7 +382,7 @@ def _rc(monkeypatch, *, max_iter=25, token_budget=10_000, deadline=9e18, cancel=
     if cancel:
         run.cancel.set()
     rc = SimpleNamespace(run=run, conv_id="c1", rules={}, model_cfg=SimpleNamespace(label="m"), provider=SimpleNamespace(), spec=None,
-                         system=[{"text": "s", "cache": True}], tctx=SimpleNamespace(active_servers=set(), mcp_servers={}),
+                         system=[{"text": "s", "cache": True}], tctx=SimpleNamespace(active_tools=set(), mcp_servers={}),
                          max_iter=max_iter, token_budget=token_budget, deadline=deadline, task_run_id=None, msg_ids={}, only_tools=None, call=False)
     state = {"history": [{"role": "user", "text": "hi"}], "pending": [], "iterations": iterations, "tokens": tokens, "stop": None}
     return rc, state, run, events

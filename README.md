@@ -23,7 +23,7 @@ You know the code review where someone scrolls through 2,000 lines, types **LGTM
 
 I describe what I want, an AI writes it, I look at it for a moment, and I say _looks good to me_. Every file, every test, every pixel. The commit history is a love letter to the Approve button.
 
-It is a joke, and it is also a real tool: I use it every day. Underneath the joke it has the parts a serious project needs, like a typed API contract, tests, a browser smoke test on phone and desktop, docs, and a `STATUS.md` that says plainly what nobody has checked yet.
+It is a joke, and it is also a real tool: I use it every day. Underneath the joke it has the parts a serious project needs, like a typed API contract, tests, a browser smoke test on phone and desktop, docs, and a `docs/gaps.md` that says plainly what nobody has checked yet.
 
 > [!WARNING]
 > Vibe-coded means vibe-coded. There is **no login**, and the shell tool asks before running but is **not sandboxed**. Run it on your own machine (localhost or Tailscale). Never put it on the open internet.
@@ -58,11 +58,10 @@ It is a joke, and it is also a real tool: I use it every day. Underneath the jok
 ├── docker-compose.yml     db + back + front, one command
 ├── setup.sh               generates .env with random secrets (reused across reinstalls)
 ├── AGENTS.md              rules + commands + skills index for humans and AI agents (CLAUDE.md/GEMINI.md point to it)
-├── docs/                  product-spec · system-spec · api-contract · decisions · api/openapi.v1.json
+├── docs/                  product-spec · system-spec · api-contract · decisions · gaps (what is verified or not) · api/openapi.v1.json
 ├── .agents/skills/        api-contract-sync · ux-guardrails · browser-verify · new-tool · spec-maintenance
 ├── back/                  FastAPI + LangGraph harness, scheduler, memory, MCP, voice in/out
-├── front/                 Next.js UI + BFF proxy
-└── STATUS.md              what was verified, what was not ← read this before trusting anything
+└── front/                 Next.js UI + BFF proxy
 ```
 
 ## Run (Docker / Podman — recommended)
@@ -91,7 +90,7 @@ Needs Postgres 15+ (e.g. `docker compose up -d db` plus a published port, or a l
 
 ## Working on it (contract-first)
 
-The API is typed (OpenAPI snapshot in `docs/api/openapi.v1.json`); the front-end is generated/checked against it. Change an API: `cd back && python scripts/export_openapi.py`, then `cd front && npm run gen:api && npm run typecheck`. UI changes: `npm run verify` (mock API + browser smoke at desktop and phone size). Details in `AGENTS.md`. Expect rough edges: `STATUS.md` says, honestly, what was verified and what was not.
+The API is typed (OpenAPI snapshot in `docs/api/openapi.v1.json`); the front-end is generated/checked against it. Change an API: `cd back && python scripts/export_openapi.py`, then `cd front && npm run gen:api && npm run typecheck`. UI changes: `npm run verify` (mock API + browser smoke at desktop and phone size). Details in `AGENTS.md`. Expect rough edges: `docs/gaps.md` says, honestly, what was verified and what was not.
 
 ## Voice (dictation)
 

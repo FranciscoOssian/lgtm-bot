@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import math
 import os
 import re
 import signal
@@ -169,13 +170,10 @@ async def grep(a, ctx):
 
 
 # ---------------------------------------------------------------- bash (approval-gated; NOT a sandbox)
-_DENY = re.compile(r"(rm\s+-rf\s+(/|~|\*)|mkfs|:\(\)\s*\{|dd\s+if=.*of=/dev/|shutdown|reboot|\|\s*(sudo\s+)?(ba)?sh\b|chmod\s+-R\s+777\s+/)", re.I)
-
-
+# The destructive-command filter now lives in the execution policy (app/policy/execpolicy.py, checked in
+# agent.decide and in the pre_tool_call hook) so a rule is data with examples instead of a regex here.
 async def bash(a, ctx):
     cmd = a["command"]
-    if _DENY.search(cmd):
-        raise ToolError("command blocked by safety filter")
     timeout = min(int(a.get("timeout", ctx.tool_timeout)), 300)
     env = {k: os.environ[k] for k in ("PATH", "LANG", "SYSTEMROOT", "COMSPEC") if k in os.environ}  # never leak backend secrets
     env["HOME"] = str(ctx.workspace)
@@ -388,13 +386,151 @@ async def ask_user_placeholder(a, ctx):  # handled by the harness (needs the run
     raise ToolError("ask_user is handled by the runtime")
 
 
+MCP_MAX_ACTIVE = 30  # discovered schemas stay in the prompt for the rest of the run; the cap keeps a long run bounded
+
+
+def mcp_full_name(slug: str, tool: str) -> str:
+    full = f"mcp__{slug}__{tool}"
+    if len(full) > 64:  # providers cap function names at 64 chars; keep the tool name, trim the server part
+        full = f"mcp__{slug[: max(64 - len(tool) - 7, 1)]}__{tool}"
+    return full
+
+
+def _tool_tokens(t: dict) -> list[str]:
+    """The searchable text of one cached tool: name, description, argument names and argument descriptions."""
+    out = [t.get("name", ""), t.get("description", "")]
+    props = ((t.get("schema") or {}).get("properties") or {})
+    for k, v in props.items():
+        out.append(k)
+        if isinstance(v, dict):
+            out.append(str(v.get("description", "")))
+    return [x for x in out if x]
+
+
+def _mcp_search(query: str, server: str | None, servers: dict[str, dict], limit: int = 5) -> list[tuple[float, str, str, str]]:
+    """BM25 over the cached MCP tools (name, description, argument names/descriptions); server restricts to one slug.
+    Returns [(score, full_name, server, short_description)] best first."""
+    terms = [t for t in re.findall(r"[\w.-]+", query.lower()) if len(t) > 1] or ([query.lower()] if query.strip() else [])
+    docs: list[tuple[str, str, str, list[str]]] = []
+    for slug, srv in servers.items():
+        if server and slug != server:
+            continue
+        for t in srv.get("tools_cache", []):
+            docs.append((mcp_full_name(slug, t["name"]), slug, t.get("description", ""), [x.lower() for x in _tool_tokens(t)]))
+    if not docs:
+        return []
+    n = len(docs)
+    avgdl = sum(len(d[3]) for d in docs) / max(n, 1)
+    df: dict[str, int] = {}
+    for _name, _slug, _desc, toks in docs:
+        for term in set(terms):
+            if any(term in x for x in toks):
+                df[term] = df.get(term, 0) + 1
+    scored: list[tuple[float, str, str, str]] = []
+    for name, slug, desc, toks in docs:
+        score = 0.0
+        for term in terms:
+            tf = sum(1 for x in toks if term in x)
+            if not tf:
+                continue
+            idf = math.log(1 + (n - df.get(term, 0) + 0.5) / (df.get(term, 0) + 0.5))
+            score += idf * tf * 2.2 / (tf + 1.2 * (1 - 0.75 + 0.75 * len(toks) / max(avgdl, 1)))
+            if term in name.lower():
+                score += 1.5  # an exact name hit outranks a description mention
+        if score > 0:
+            scored.append((score, name, slug, " ".join(desc.split())[:160]))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    return scored[:limit]
+
+
+def _registry_search(query: str, connected: set[str], limit: int) -> list[dict]:
+    """Not connected: suggest apps whose known tool names or text match the query (so the user can connect one)."""
+    from .. import registry
+    c = registry.cache
+    c.kick()
+    q = query.strip().lower()
+    if len(q) < 2:
+        return []
+    terms = [t for t in re.findall(r"[\w.-]+", q) if len(t) > 2] or [q]
+    scored = []
+    for e in c.items:
+        if e["name"].lower() in connected:
+            continue
+        hay_tools = " ".join(e.get("tools", [])).lower()
+        hay = f"{e['name']} {e['tagline']} {e['description']}".lower()
+        s = sum((10 if t in hay_tools else 0) + (3 if t in hay else 0) for t in terms)
+        if s:
+            scored.append((s, e))
+    scored.sort(key=lambda x: (-x[0], x[1]["name"]))
+    return [{"id": e["id"], "name": e["name"], "official": e["official"], "tools": e.get("tools", [])[:6]} for _, e in scored[:limit]]
+
+
+async def mcp_search_tools(a, ctx):
+    """Layer 1 of tool discovery: names + short descriptions only (no schemas). Nothing is activated by a search."""
+    q = str(a.get("query") or "").strip()
+    if not q:
+        raise ToolError("query is empty")
+    server = str(a.get("server") or "").strip() or None
+    if server and server not in ctx.mcp_servers:
+        raise ToolError(f"unknown server '{server}'. Available: {', '.join(ctx.mcp_servers) or 'none'}")
+    limit = max(1, min(int(a.get("limit", 5)), 8))
+    hits = _mcp_search(q, server, ctx.mcp_servers, limit)
+    if hits:
+        lines = [f"{name} — {desc}" if desc else name for _s, name, _slug, desc in hits]
+        return ("Matching tools (names only; call mcp_load_tools with server + tools=[...] to activate the ones you need):\n"
+                + "\n".join(f"- {ln}" for ln in lines))
+    connected = {s["name"].lower() for s in ctx.mcp_servers.values()}
+    apps = _registry_search(q, connected, 3)
+    if apps:
+        return ("No connected tool matches. Apps in the connector registry that may have it (the user connects them; "
+                "use suggest_connector(name) to show a connect card):\n"
+                + "\n".join(f"- {e['name']} ({'official' if e['official'] else 'community'}; tools like: {', '.join(e['tools'])})" for e in apps))
+    return "No tool matches. Try different words, or check the connected integrations listed in the system prompt."
+
+
 async def mcp_load_tools(a, ctx):
+    """Layer 2: activate the schemas of specific tools of a connected integration (or all of them when `tools` is omitted)."""
     slug = a["server"]
     if slug not in ctx.mcp_servers:
         raise ToolError(f"unknown server '{slug}'. Available: {', '.join(ctx.mcp_servers) or 'none'}")
-    ctx.active_servers.add(slug)
-    names = [t["name"] for t in ctx.mcp_servers[slug]["tools_cache"]]
-    return f"loaded {len(names)} tools from {slug}: {', '.join(names)}. They are now callable as mcp__{slug}__<name>."
+    cache = ctx.mcp_servers[slug]["tools_cache"]
+    known = {t["name"] for t in cache}
+    want = a.get("tools") or []
+    if isinstance(want, str):
+        want = [want]
+    if want:
+        by_name = {t["name"]: t for t in cache}
+        by_full = {mcp_full_name(slug, t["name"]): t for t in cache}
+        unknown = [n for n in want if n not in known and n not in by_full]
+        if unknown:
+            raise ToolError(f"unknown tools in {slug}: {', '.join(unknown)}. Use mcp_search_tools to find names.")
+        chosen, seen = [], set()
+        for n in want:  # activation order = the order requested
+            t = by_name.get(n) or by_full.get(n)
+            if t is not None and t["name"] not in seen:
+                seen.add(t["name"])
+                chosen.append(t)
+    else:
+        chosen = list(cache)
+    room = max(MCP_MAX_ACTIVE - len(ctx.active_tools), 0)
+    added, skipped = [], []
+    for t in chosen:
+        full = mcp_full_name(slug, t["name"])
+        if full in ctx.active_tools:
+            continue
+        if room <= 0:
+            skipped.append(full)
+            continue
+        ctx.active_tools[full] = None  # insertion order = activation order (new schemas go at the end of the array)
+        room -= 1
+        added.append(full)
+    note = ""
+    if skipped:
+        note = f" ({len(skipped)} not activated: {MCP_MAX_ACTIVE} active-tool cap reached; activate the rest only if really needed)"
+    if not added:
+        base = f"already active: {', '.join(mcp_full_name(slug, t['name']) for t in chosen)}"
+        return base + (f"{note}." if skipped else "")
+    return f"activated {len(added)} tool(s): {', '.join(added)}. They are callable now.{note}"
 
 
 async def suggest_connector(a, ctx):
@@ -437,21 +573,30 @@ BUILTIN: list[Tool] = [
     Tool("ask_user", "Ask the user ONE clarifying question with 2-4 short options when the request is ambiguous and a wrong guess is costly. Not available in unattended runs.", obj({"question": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}}}, ["question"]), ask_user_placeholder, "internal"),
     Tool("follow_up", "Wake yourself up later to revisit something (5 minutes to 7 days). The result is posted to the user's main thread.", obj({"in_minutes": {"type": "integer"}, "note": {"type": "string"}}, ["in_minutes", "note"]), follow_up, "internal"),
     Tool("suggest_connector", "The user needs an app that isn't connected (e.g. 'Notion', 'Gmail', 'calendar'): show a card in the chat so they can connect it without leaving. need = the app's name, or what it should do.", obj({"need": {"type": "string"}}, ["need"]), suggest_connector, "internal"),
-    Tool("mcp_load_tools", "Activate the tools of a connected MCP integration (listed in the system prompt) so you can call them.", obj({"server": {"type": "string"}}, ["server"]), mcp_load_tools, "internal"),
+    Tool("mcp_search_tools", "Search the tools of connected integrations by what they do (name, description, argument names). Returns up to 5 tool names with a short description; nothing is activated. Then call mcp_load_tools(server, tools=[...]) for the ones you need.", obj({"query": {"type": "string"}, "server": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]), mcp_search_tools, "internal"),
+    Tool("mcp_load_tools", "Activate specific tools of a connected integration so you can call them: pass server and tools=[names] from mcp_search_tools. Without tools, activates the first tools of the server (capped).", obj({"server": {"type": "string"}, "tools": {"type": "array", "items": {"type": "string"}}}, ["server"]), mcp_load_tools, "internal"),
 ]
 
 
 def mcp_tools_for(ctx: ToolContext) -> list[Tool]:
-    """Dynamic tools for activated MCP servers."""
+    """Dynamic tools for the activated MCP tools only (ctx.active_tools: full names mcp__server__tool).
+    Order is the activation order, so newly discovered schemas are appended at the end of the tool array (cache-safe)."""
     tools = []
-    for slug in ctx.active_servers:
+    for full in ctx.active_tools:
+        if not full.startswith("mcp__"):
+            continue
+        slug, _, name = full[len("mcp__"):].partition("__")
         srv = ctx.mcp_servers.get(slug)
         if not srv:
             continue
-        for t in srv["tools_cache"]:
-            async def handler(a, c, _srv=srv, _name=t["name"]):
-                return await mcp_client.call_tool(_srv, _name, a, c.tool_timeout * 2, c.output_limit)
-            pol = (srv.get("tool_policy") or {}).get(t["name"])
-            tools.append(Tool(f"mcp__{slug}__{t['name']}"[:64], f"[{srv['name']}] {t['description']}", t["schema"], handler,
-                              "read" if t.get("readonly") else "exec", f"mcp:{slug}", pol))
+        t = next((x for x in srv["tools_cache"] if x["name"] == name), None)
+        if t is None:
+            continue
+
+        async def handler(a, c, _srv=srv, _name=name):
+            return await mcp_client.call_tool(_srv, _name, a, c.tool_timeout * 2, c.output_limit)
+
+        pol = (srv.get("tool_policy") or {}).get(name)
+        tools.append(Tool(full, f"[{srv['name']}] {t['description']}", t["schema"], handler,
+                          "read" if t.get("readonly") else "exec", f"mcp:{slug}", pol))
     return tools

@@ -14,7 +14,7 @@ The back-end owns all behavior; the front-end is a **pure client of the OpenAPI 
 | `front/docs/design-system.md` | Exact tokens (color, type, radius, shadow, spacing), component anatomy, mobile patterns. Consult when writing or restyling UI. |
 | `docs/api-contract.md` + `docs/api/openapi.v1.json` | The API protocol. **The snapshot is the source of truth.** Also lists what OpenAPI cannot express (SSE framing, WebSocket, webhook). |
 | `docs/decisions.md` | Why things are this way, directives from the owner, **open assumptions**. Append when you decide something. |
-| `STATUS.md` | What was verified and what was not. Keep honest. |
+| `docs/gaps.md` | What is verified and what is not (the live gap list). Keep it honest and current. |
 
 ## Non-negotiable rules
 
@@ -39,12 +39,14 @@ scripts/quality.sh fast                     # ruff (back) + tsc (front)
 scripts/quality.sh full                     # fast + import-linter + contract + unit tests + next build + browser smoke
 
 # back (cd back)
+python -m app.policy check --rules app/policy/execpolicy.py git status   # declarative exec policy → JSON (no agent, no DB)
+python -m app.policy lint                                                # validate the policy rules + examples
 pip install -r requirements.txt
 ruff check                                  # ruff.toml: E,F,I,B,UP (compact-style rules ignored)
 lint-imports                                # .importlinter: routes/ is a leaf layer
 pytest tests/test_contract.py               # contract guard (no DB needed)
 pytest tests/test_agent_behavior.py         # agent permissions / run_tools / loop limits (no DB)
-python tests/e2e.py                         # end-to-end against Postgres + fake provider (see STATUS.md)
+python tests/e2e.py                         # end-to-end against Postgres + fake provider (see docs/gaps.md)
 python scripts/export_openapi.py [--check]  # write / verify ../docs/api/openapi.v1.json
 
 # front (cd front)
@@ -72,5 +74,5 @@ npm run skills:sync        # mirror .agents/skills to other agent tools' folders
 
 ## Where things live
 
-`back/app/{main,agent,core,memory,scheduler,schedule,runtime,push,notify,worker,security,schemas,config}.py` · `back/app/routes/*` · `back/app/tools/*` · `back/tests/*` ·
+`back/app/{main,agent,core,memory,scheduler,schedule,runtime,push,notify,worker,security,schemas,config}.py` · `back/app/{hooks,hooks_builtin,compaction,policy}.py` · `back/app/policy/execpolicy.py` (policy DSL) · `back/app/routes/*` · `back/app/tools/*` · `back/tests/*` ·
 `front/src/app/**` (routes) · `front/src/components/*` · `front/src/lib/{api/*,ui.tsx,types.ts,dictation.ts}` · `front/src/lib/api/stream.ts` (the only SSE consumer) · `front/tools/{mock-api,verify}` · `scripts/*`.

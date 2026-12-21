@@ -5,7 +5,7 @@
 # bugbear's real bugs (B) and a few modernizations (UP).
 target-version = "py312"
 line-length = 160
-extend-exclude = [".venv", "workspace", "docs"]
+extend-exclude = [".venv", "workspace", "docs", "app/policy/execpolicy.py"]  # policy DSL: prefix_rule(...) calls are data, parsed by app/policy.py
 
 [lint]
 select = ["E", "F", "I", "B", "UP"]

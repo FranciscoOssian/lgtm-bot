@@ -68,13 +68,20 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
         setMsgs((m) => { const l = m[m.length - 1]; if (!l) return m; const c = [...m];
           c[c.length - 1] = { ...l, tool_calls: [...l.tool_calls.filter((t) => t.id !== ev.id), { id: ev.id, name: ev.name, args: ev.args }] }; return c; }); break;
       case "approval_request":
-        setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true, access: ev.access } : t)) }))); break;
+        setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true, access: ev.access, reason: ev.reason ?? undefined } : t)) }))); break;
       case "tool_result":
         setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: false, result: ev.result, is_error: ev.is_error, duration_ms: ev.duration_ms } : t)) })));
         setQuestion((q) => (q && q.id === ev.id ? null : q)); break;
       case "question_request": setQuestion({ id: ev.id, question: ev.question, options: ev.options }); break;
       case "usage": setMsgs((m) => m.map((x) => (x.id === ev.message_id ? { ...x, usage: { input: ev.input, output: ev.output, cached: ev.cached, cost: ev.cost, duration_ms: ev.duration_ms } } : x))); break;
       case "todo_update": setTodos(ev.todos); break;
+      case "compact":
+        // the run folded its old context into a handoff summary: show it as a work step, not as an answer.
+        // A step with no args and an ok result renders as a content-free line (Turn.tsx), so the raw SSE
+        // sequence number never shows up in the chat.
+        if (ev.status === "done") setMsgs((m) => { const l = m[m.length - 1]; if (!l) return m; const c = [...m];
+          c[c.length - 1] = { ...l, tool_calls: [...l.tool_calls, { id: `compact-${ev.i ?? Date.now()}`, name: "compact_context", args: {}, result: "ok" }] }; return c; });
+        break;
       case "workspace_changed": setTick((t) => t + 1); break;
       case "error": setError(ev.message); break;
       default: break; // run_start, memory_retrieval, done: nothing to render

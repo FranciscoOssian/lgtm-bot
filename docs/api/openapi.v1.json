@@ -26,6 +26,13 @@
             "default": false,
             "title": "Paused",
             "type": "boolean"
+          },
+          "policy_file": {
+            "default": "",
+            "description": "Path to a declarative execution policy file (prefix_rule DSL, see app/policy.py). Empty = the bundled policy (back/app/policy/execpolicy.py).",
+            "maxLength": 500,
+            "title": "Policy File",
+            "type": "string"
           }
         },
         "title": "AgentConfig",
@@ -94,6 +101,19 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why the approval is needed (e.g. the execution policy rule's justification)",
+            "title": "Reason"
           },
           "type": {
             "const": "approval_request",
@@ -299,6 +319,80 @@
           "type"
         ],
         "title": "CallEnd",
+        "type": "object"
+      },
+      "Compact": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error"
+          },
+          "folded": {
+            "default": 0,
+            "title": "Folded",
+            "type": "integer"
+          },
+          "i": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Sequence number; resume with ?from=<i+1>",
+            "title": "I"
+          },
+          "kept": {
+            "default": 0,
+            "title": "Kept",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "started",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens_after": {
+            "default": 0,
+            "title": "Tokens After",
+            "type": "integer"
+          },
+          "tokens_before": {
+            "default": 0,
+            "title": "Tokens Before",
+            "type": "integer"
+          },
+          "trigger": {
+            "default": "budget",
+            "title": "Trigger",
+            "type": "string"
+          },
+          "type": {
+            "const": "compact",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "status"
+        ],
+        "title": "Compact",
         "type": "object"
       },
       "ConvIn": {
@@ -1832,6 +1926,18 @@
             "title": "Name",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the approval is needed (e.g. the execution policy rule's justification)",
+            "title": "Reason"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -2014,6 +2120,12 @@
             "description": "VAPID public key for PushManager.subscribe (base64url). Never the private key.",
             "title": "Public Key",
             "type": "string"
+          },
+          "subscribed": {
+            "default": false,
+            "description": "True when the subscription identified by the `endpoint` query parameter is registered and active on the server (this device)",
+            "title": "Subscribed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2116,6 +2228,21 @@
           }
         },
         "title": "PushTestResult",
+        "type": "object"
+      },
+      "PushUnsubscribeIn": {
+        "properties": {
+          "endpoint": {
+            "description": "The browser's push endpoint (subscription.toJSON().endpoint) to remove",
+            "maxLength": 2000,
+            "title": "Endpoint",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "title": "PushUnsubscribeIn",
         "type": "object"
       },
       "QuestionRequest": {
@@ -2830,6 +2957,7 @@
             "approval_request": "#/components/schemas/ApprovalRequest",
             "assistant_start": "#/components/schemas/AssistantStart",
             "call_end": "#/components/schemas/CallEnd",
+            "compact": "#/components/schemas/Compact",
             "done": "#/components/schemas/Done",
             "error": "#/components/schemas/ErrorEv",
             "memory_retrieval": "#/components/schemas/MemoryRetrieval",
@@ -2887,6 +3015,9 @@
           },
           {
             "$ref": "#/components/schemas/CallEnd"
+          },
+          {
+            "$ref": "#/components/schemas/Compact"
           },
           {
             "$ref": "#/components/schemas/Done"
@@ -6533,6 +6664,27 @@
     "/api/push/config": {
       "get": {
         "operationId": "push_config_api_push_config_get",
+        "parameters": [
+          {
+            "description": "This device's push endpoint (subscription.toJSON().endpoint) to check `subscribed` for",
+            "in": "query",
+            "name": "endpoint",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "This device's push endpoint (subscription.toJSON().endpoint) to check `subscribed` for",
+              "title": "Endpoint"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6543,6 +6695,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -6550,7 +6712,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Web Push availability, VAPID public key and device count"
+        "summary": "Web Push availability, VAPID public key, device count and whether this device is subscribed"
       }
     },
     "/api/push/subscribe": {
@@ -6562,6 +6724,7 @@
             "name": "endpoint",
             "required": true,
             "schema": {
+              "maxLength": 2000,
               "title": "Endpoint",
               "type": "string"
             }
@@ -6594,7 +6757,7 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Remove a device subscription (by endpoint)"
+        "summary": "Remove a device subscription (by endpoint query parameter)"
       },
       "post": {
         "operationId": "push_subscribe_api_push_subscribe_post",
@@ -6659,6 +6822,49 @@
           }
         ],
         "summary": "Send a test notification to every active device"
+      }
+    },
+    "/api/push/unsubscribe": {
+      "post": {
+        "operationId": "push_unsubscribe_body_api_push_unsubscribe_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushUnsubscribeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Remove a device subscription (endpoint in the JSON body; for navigator.sendBeacon on page hide)"
       }
     },
     "/api/runs/{rid}/answers/{call_id}": {

@@ -8,12 +8,12 @@ import Icon from "./Icons";
 // Neutral names (no tense): the same label must read right while waiting, running, done or failed.
 const LABEL: Record<string, string> = { read_file: "Read file", write_file: "Write file", edit_file: "Edit file", list_dir: "List folder", grep: "Search files", bash: "Run command", web_fetch: "Open page",
   todo_write: "Update plan", search_memory: "Search memory", save_memory: "Save to memory", update_memory: "Update memory", invalidate_memory: "Forget", search_conversations: "Search past chats",
-  notify_user: "Notify you", schedule_task: "Schedule a task", follow_up: "Set a follow-up", mcp_load_tools: "Connect an app", ask_user: "Ask you" };
+  notify_user: "Notify you", schedule_task: "Schedule a task", follow_up: "Set a follow-up", mcp_search_tools: "Find tools", mcp_load_tools: "Activate tools", ask_user: "Ask you" };
 
 function summary(c: ToolCall): string {
   const a = (c.args ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- tool args are free-form JSON
   if (a.path === "." || a.path === "" || a.path === "./") return "workspace";
-  return String(a.command ?? a.path ?? a.url ?? a.query ?? a.title ?? a.note ?? a.server ?? a.text?.slice?.(0, 80) ?? (a.todos ? `${a.todos.length} items` : ""));
+  return String(a.command ?? a.path ?? a.url ?? a.query ?? a.title ?? a.note ?? a.server ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.join(", ") : undefined) ?? a.text?.slice?.(0, 80) ?? (a.todos ? `${a.todos.length} items` : ""));
 }
 const state = (c: ToolCall) => (c.awaiting ? "wait" : c.result == null ? "run" : c.is_error ? "err" : "ok");
 

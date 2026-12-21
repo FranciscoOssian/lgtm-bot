@@ -5,7 +5,7 @@
 #   full             fast + import-linter (layer contract: routes are a leaf) + contract test + back-end unit tests
 #                    + front-end build + browser smoke test (mock API, desktop + mobile, light + dark)
 #
-# Anything that needs a real Postgres / real providers is NOT here: see STATUS.md and back/tests/e2e.py.
+# Anything that needs a real Postgres / real providers is NOT here: see docs/gaps.md and back/tests/e2e.py.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"

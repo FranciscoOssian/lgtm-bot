@@ -13,6 +13,14 @@ Builds the images on this machine, sends them to the VM and restarts the stack t
 - `-u`: SSH user on the VM (default: whatever gcloud picks).
 - `-d`: directory on the VM, relative to the user's home (default `deploy`).
 
+## Notes
+
+- Deploys are manual and local, through this script only: no GitHub Actions, no registry, no SSH keys set up by hand.
+- Each deploy is isolated: it runs `docker compose up -d --remove-orphans` in its own directory, prunes only
+  `lgtm-bot-*` images (keeping the current and the previous build) and never touches other stacks on the VM.
+- If `gcloud compute ssh` answers `Permission denied (publickey)`, the SSH user is wrong: pass `-u` with the VM's
+  login (check with `gcloud compute ssh INSTANCE --zone ZONE --command whoami`).
+
 ## What it does
 
 1. `docker compose build back front`, tagged with the commit (`-dirty` is added if there are uncommitted changes).

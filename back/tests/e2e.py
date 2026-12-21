@@ -75,6 +75,20 @@ evs = run_chat(conv["id"], "TOOL:bash second time", approve="allow")
 assert [e for e in evs if e["type"]].count and "approval_request" in [e["type"] for e in evs], "allow_session on bash must not unlock later commands"
 print("4b allow_session does not unlock exec ok")
 
+# issue #3: the declarative execution policy denies a forbidden command before any approval is asked
+evs = run_chat(conv["id"], "TOOL:policy rm")
+res = [e for e in evs if e["type"] == "tool_result"][0]
+assert res["is_error"] and "execution policy" in res["result"] and "filesystem root" in res["result"], res
+assert "approval_request" not in [e["type"] for e in evs], "a forbidden command never reaches the approval flow"
+print("4c execution policy forbidden ok")
+
+# issue #3: the repeat-failure hook denies a third identical failing call in the same run
+evs = run_chat(conv["id"], "TOOL:fail missing")
+results = [e for e in evs if e["type"] == "tool_result"]
+assert len(results) == 3 and results[0]["is_error"] and results[1]["is_error"], results
+assert results[2]["is_error"] and "already failed 2 times" in results[2]["result"], results
+print("4d repeat-failure hook ok")
+
 c.put("/config/rules", json={"commands": "block"})
 evs = run_chat(conv["id"], "TOOL:bash blocked")
 assert "approval_request" not in [e["type"] for e in evs]
@@ -166,6 +180,13 @@ print("13 morning brief + timezone + pause ok")
 t2 = c.post("/tasks", json={"title": "soon", "prompt": "say hi", "trigger_type": "once", "run_at": "2000-01-01T00:00:00Z"}).json()
 wait_run(t2["id"])
 print("14 scheduler picked due task ok")
+
+# issue #3: tool discovery (layer 1 search; nothing is activated by a search). The compaction checkpoint is covered by
+# the unit tests (tests/test_hooks.py) because it needs a configured summarization model role.
+evs = run_chat(conv["id"], "TOOL:mcpsearch issue")
+res = [e for e in evs if e["type"] == "tool_result"][0]
+assert not res["is_error"], res
+print("15 tool discovery search without connected servers ok")
 
 u = c.get("/usage/summary").json()
 assert u["by_model"] and c.get("/events").json()

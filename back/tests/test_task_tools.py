@@ -42,7 +42,7 @@ def test_task_tools_follow_the_schedule_rule():
 
 def test_draft_chat_sees_only_task_tools():
     from app.agent import TASK_TOOLS, visible_tools
-    rc = SimpleNamespace(tctx=SimpleNamespace(active_servers=[], mcp_servers={}), rules={"schedule": "ask"}, only_tools=TASK_TOOLS)
+    rc = SimpleNamespace(tctx=SimpleNamespace(active_tools=set(), mcp_servers={}), rules={"schedule": "ask"}, only_tools=TASK_TOOLS)
     assert set(visible_tools(rc)) == set(TASK_TOOLS)
 
 
@@ -55,7 +55,7 @@ def test_draft_system_prompt_is_small_and_has_no_memory():
 
 def test_end_call_only_exists_on_a_call():
     from app.agent import visible_tools
-    base = dict(tctx=SimpleNamespace(active_servers=[], mcp_servers={}), rules={}, only_tools=None)
+    base = dict(tctx=SimpleNamespace(active_tools=set(), mcp_servers={}), rules={}, only_tools=None)
     assert "end_call" not in visible_tools(SimpleNamespace(**base, call=False))
     assert "end_call" in visible_tools(SimpleNamespace(**base, call=True))
 

@@ -21,7 +21,7 @@ class ToolContext:
     output_limit: int = 20_000
     tool_timeout: int = 60
     mcp_servers: dict[str, dict] = field(default_factory=dict)  # slug -> snapshot
-    active_servers: set[str] = field(default_factory=set)
+    active_tools: dict[str, None] = field(default_factory=dict)  # ordered set of mcp__server__tool names the model activated
     tz: str = "UTC"
     read: dict[str, str] = field(default_factory=dict)  # resolved path -> sha256 of the content the model has read (read-before-edit)
 

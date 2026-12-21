@@ -29,15 +29,21 @@ async function currentSub(): Promise<PushSubscription | null> {
   return (await reg()).pushManager.getSubscription();
 }
 
-/** Ask for permission (only from a user gesture) and subscribe this device with the server's VAPID key. */
-export async function enablePush(): Promise<void> {
+/** Ask for permission (only from a user gesture) and subscribe this device with the server's VAPID key.
+ *  `refresh` (used by the background sync) skips the permission prompt: it only re-registers an existing subscription. */
+export async function enablePush(refresh = false): Promise<void> {
   if (!pushSupported()) throw new Error("Push is not supported in this browser");
-  const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked in the browser settings" : "Permission was not granted");
+  if (!refresh) {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked in the browser settings" : "Permission was not granted");
+  } else if (Notification.permission !== "granted") {
+    return;
+  }
   const cfg = await api.get("/api/push/config");
   if (!cfg.enabled || !cfg.public_key) throw new Error("Web Push is not configured on the server");
   const r = await reg();
   let sub = await r.pushManager.getSubscription();
+  if (!sub && refresh) return;
   if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(cfg.public_key) as BufferSource });
   const j = sub.toJSON();
   if (!j.endpoint || !j.keys?.p256dh || !j.keys?.auth) throw new Error("The browser returned an incomplete subscription");
@@ -53,17 +59,32 @@ export async function disablePush(): Promise<void> {
   await api.delete("/api/push/subscribe", { query: { endpoint } }).catch(() => {});
 }
 
-/** Is this device subscribed (browser subscription + server registration)? */
+/** Is THIS device subscribed? Checks the browser subscription and asks the server about this device's endpoint
+ *  (`subscribed`), never the global device count: another device being subscribed says nothing about this one. */
 export async function isSubscribed(): Promise<boolean> {
   if (!pushSupported() || Notification.permission !== "granted") return false;
   try {
     const sub = await currentSub();
     if (!sub) return false;
-    const cfg = await api.get("/api/push/config");
-    return (cfg.devices ?? 0) > 0;
+    const cfg = await api.get("/api/push/config", { query: { endpoint: sub.endpoint } });
+    return cfg.subscribed === true;
   } catch {
     return false;
   }
+}
+
+/** Best-effort removal of this device's server subscription when the page is hidden/closed (sendBeacon survives the unload). */
+export function dropServerSubscription(): void {
+  if (!pushSupported()) return;
+  navigator.serviceWorker.ready
+    .then((r) => r.pushManager.getSubscription())
+    .then((sub) => {
+      if (!sub) return;
+      const body = JSON.stringify({ endpoint: sub.endpoint });
+      if (navigator.sendBeacon?.("/api/push/unsubscribe", new Blob([body], { type: "application/json" }))) return;
+      void fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    })
+    .catch(() => {});
 }
 
 export function deviceLabel(): string {

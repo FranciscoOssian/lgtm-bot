@@ -13,7 +13,7 @@ export default function NeedsYou({ items, onDone, flat }: { items: S["PendingApp
           let args: Record<string, unknown> = {}; try { args = JSON.parse(a.args); } catch { args = a.name === "bash" ? { command: a.args } : {}; }
           const call = { id: a.id, name: a.name, args }, k = kindOf(call), isCmd = a.name === "bash";
           return <Decide key={a.id} icon={k.icon} verb={k.verb} target={isCmd ? undefined : target(call)} cmd={isCmd ? String(args.command ?? a.args) : undefined}
-            sub={`${a.title}${a.unattended ? " · working on its own" : ""}`} session={false}
+            sub={`${a.title}${a.unattended ? " · working on its own" : ""}${a.reason ? ` · ${a.reason}` : ""}`} session={false}
             onDecide={async (d) => { await api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid: a.run_id, call_id: a.id }, json: { decision: d === "deny" ? "deny" : "allow" } }); onDone(); }} />;
         })}
       </AnimatePresence>

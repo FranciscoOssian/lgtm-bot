@@ -251,15 +251,16 @@ def pack_items(items: list[str], limit: int = SUMMARY_CHUNK_CHARS) -> list[str]:
     return chunks
 
 
-async def summarize_text(s, mc, prov, spec, conv: Conversation, old: list[Message]) -> tuple[str, int, int]:
-    """Map/reduce: every old message goes into some summary call; returns (new summary, usage ms, calls)."""
+async def summarize_text(s, mc, prov, spec, conv: Conversation, old: list[Message], system: str = SUMMARY_PROMPT) -> tuple[str, int, int]:
+    """Map/reduce: every old message goes into some summary call; returns (new summary, usage ms, calls).
+    `system` lets the compaction checkpoint ask for its structured handoff summary instead of the rolling one."""
     chunks = pack_items(summary_items(old))
     t0, calls = time.time(), 0
     usage = {"input": 0, "output": 0, "cached": 0}
 
     async def ask(prompt: str) -> str:
         nonlocal calls
-        out, u = await complete_text(spec, SUMMARY_PROMPT, prompt)
+        out, u = await complete_text(spec, system, prompt)
         calls += 1
         for k in usage:
             usage[k] += int(u.get(k, 0) or 0)

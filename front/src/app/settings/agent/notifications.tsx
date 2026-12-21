@@ -48,6 +48,7 @@ export default function PushNotifications() {
     : cfg.data && !cfg.data.enabled ? "Web Push is not configured on the server (VAPID keys)."
     : perm === "denied" ? "Blocked in the browser settings. Allow notifications for this site, then try again."
     : on ? "This device receives notifications when the app is in the background or closed."
+    : perm === "granted" ? "Notifications are allowed in the browser but this device is not registered on the server. Turn it on to register it again."
     : "Off on this device. Enable to get notifications when the app is closed.";
   const state = supported === false ? "unsupported" : cfg.data && !cfg.data.enabled ? "unconfigured" : perm === "denied" ? "denied" : on ? "on" : "off";
 

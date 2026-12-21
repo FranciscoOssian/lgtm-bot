@@ -24,6 +24,13 @@ async def chat(req: Request):
     def gen():
         usage = {"prompt_tokens": 120, "completion_tokens": 30, "prompt_cache_hit_tokens": 20}
         if last["role"] == "tool":
+            content = last["content"] if isinstance(last["content"], str) else ""
+            fail_calls = sum(1 for m in msgs if m.get("role") == "tool" and "does-not-exist.txt" in str(m.get("content", "")))
+            if "TOOL:fail" in json.dumps(msgs) and "already failed" not in content and fail_calls < 3:
+                yield chunk({"tool_calls": [{"index": 0, "id": f"call_f{fail_calls}", "function": {"name": "read_file", "arguments": '{"path": "does-not-exist.txt"}'}}]})
+                yield chunk(finish="tool_calls", usage=usage)
+                yield "data: [DONE]\n\n"
+                return
             yield chunk({"reasoning_content": "thinking about the result. "})
             yield chunk({"content": f"Tool said: {last['content'][:60]}"})
             yield chunk(finish="stop", usage=usage)
@@ -33,6 +40,10 @@ async def chat(req: Request):
             yield chunk({"content": "Listing. "})
             yield chunk({"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "list_dir", "arguments": '{"pa'}}]})
             yield chunk({"tool_calls": [{"index": 0, "function": {"arguments": 'th": "."}'}}]})
+            yield chunk(finish="tool_calls", usage=usage)
+        elif "TOOL:fail" in text:
+            # the same failing call three times in one run: the repeat-failure hook must stop the third one
+            yield chunk({"tool_calls": [{"index": 0, "id": "call_f", "function": {"name": "read_file", "arguments": '{"path": "does-not-exist.txt"}'}}]})
             yield chunk(finish="tool_calls", usage=usage)
         elif "TOOL:bash" in text:
             yield chunk({"tool_calls": [{"index": 0, "id": "call_2", "function": {"name": "bash", "arguments": '{"command": "echo hello-from-bash"}'}}]})
@@ -55,6 +66,12 @@ async def chat(req: Request):
         elif "TOOL:spill" in text:
             args = json.dumps({"command": "for i in $(seq 1 5000); do echo SPILLLINE; done"})
             yield chunk({"tool_calls": [{"index": 0, "id": "call_9", "function": {"name": "bash", "arguments": args}}]})
+            yield chunk(finish="tool_calls", usage=usage)
+        elif "TOOL:policy" in text:
+            yield chunk({"tool_calls": [{"index": 0, "id": "call_p", "function": {"name": "bash", "arguments": '{"command": "rm -rf /"}'}}]})
+            yield chunk(finish="tool_calls", usage=usage)
+        elif "TOOL:mcpsearch" in text and "mcp_search_tools" in names:
+            yield chunk({"tool_calls": [{"index": 0, "id": "call_s", "function": {"name": "mcp_search_tools", "arguments": '{"query": "issue"}'}}]})
             yield chunk(finish="tool_calls", usage=usage)
         elif "TOOL:mem" in text:
             yield chunk({"tool_calls": [{"index": 0, "id": "call_4", "function": {"name": "save_memory", "arguments": '{"text": "User prefers dark mode and uses Python", "kind": "profile"}'}}]})

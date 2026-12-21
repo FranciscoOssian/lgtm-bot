@@ -1,6 +1,6 @@
 # Backend — System Spec (as built)
 
-Whole-system spec: `/docs/system-spec.md`; decisions closing its open items: `/docs/spec-decisions-addendum.md`.
+Whole-system spec: `/docs/system-spec.md` (current state); decisions: `/docs/decisions.md`; gaps: `/docs/gaps.md`.
 
 ## Stack
 Python 3.12 · FastAPI · async SQLAlchemy 2 + asyncpg · PostgreSQL · LangGraph (state machine inside our own harness) · httpx · MCP Python SDK (1.x and 2.x APIs supported) · croniter + zoneinfo · cryptography (Fernet).
@@ -21,4 +21,4 @@ conversations CRUD · `GET /main` · `POST /conversations/{id}/messages` · `/re
 API key (constant-time) · Fernet-encrypted secrets, masked on read · WS: Origin allow-list + single-use 60 s ticket · workspace path confinement (symlink-safe) · SSRF guard on `web_fetch` · bash approval-gated (**not a sandbox**; minimal env, deny-list, time/output caps) · refuses to start with default secrets · tool/web/file content treated as untrusted data in the system prompt.
 
 ## Known deviations
-Embeddings stored as float arrays with in-process cosine (not pgvector yet) · OAuth for connectors not implemented (token/env based) · see `/STATUS.md`.
+Embeddings stored as float arrays with in-process cosine (not pgvector yet) · OAuth for connectors not implemented (token/env based) · see `/docs/gaps.md`.

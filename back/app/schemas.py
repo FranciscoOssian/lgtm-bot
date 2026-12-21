@@ -137,6 +137,7 @@ class RulesConfig(BaseModel):
 class AgentConfig(BaseModel):
     paused: bool = False
     name: str = Field("", max_length=40)
+    policy_file: str = Field("", max_length=500, description="Path to a declarative execution policy file (prefix_rule DSL, see app/policy.py). Empty = the bundled policy (back/app/policy/execpolicy.py).")
 
 
 class RolesConfig(BaseModel):
@@ -328,6 +329,11 @@ class PushConfigOut(BaseModel):
     enabled: bool = Field(description="True when VAPID keys are configured on the server")
     public_key: str = Field("", description="VAPID public key for PushManager.subscribe (base64url). Never the private key.")
     devices: int = Field(0, description="Active subscriptions stored on the server")
+    subscribed: bool = Field(False, description="True when the subscription identified by the `endpoint` query parameter is registered and active on the server (this device)")
+
+
+class PushUnsubscribeIn(BaseModel):
+    endpoint: str = Field(max_length=2000, description="The browser's push endpoint (subscription.toJSON().endpoint) to remove")
 
 
 class PushSubscribeIn(BaseModel):
@@ -476,6 +482,7 @@ class PendingApproval(BaseModel):
     ts: float = Field(description="Unix seconds")
     title: str
     where: str = Field(description="App route that opens the conversation")
+    reason: str | None = Field(None, description="Why the approval is needed (e.g. the execution policy rule's justification)")
 
 
 class RunningNow(BaseModel):
@@ -585,6 +592,7 @@ class ApprovalRequest(_Ev):
     name: str
     args: dict[str, Any]
     access: str
+    reason: str | None = Field(None, description="Why the approval is needed (e.g. the execution policy rule's justification)")
 
 
 class QuestionRequest(_Ev):
@@ -638,6 +646,17 @@ class CallEnd(_Ev):
     reason: str = ""
 
 
+class Compact(_Ev):
+    type: Literal["compact"]
+    status: Literal["started", "done", "failed"]
+    trigger: str = "budget"
+    folded: int = 0
+    kept: int = 0
+    tokens_before: int = 0
+    tokens_after: int = 0
+    error: str | None = None
+
+
 class Done(_Ev):
     type: Literal["done"]
     stop_reason: Literal["completed", "cancelled", "error", "max_iterations", "timeout", "budget"] | str
@@ -645,5 +664,5 @@ class Done(_Ev):
 
 
 RunEvent = Annotated[Union[RunStart, MemoryRetrieval, AssistantStart, TextDelta, ReasoningDelta, ToolCallEv, ApprovalRequest, QuestionRequest,
-                           ToolResult, UsageEv, TodoUpdate, WorkspaceChanged, ErrorEv, CallEnd, Done], Field(discriminator="type")]
+                           ToolResult, UsageEv, TodoUpdate, WorkspaceChanged, ErrorEv, CallEnd, Compact, Done], Field(discriminator="type")]
 RUN_EVENT_ADAPTER = TypeAdapter(RunEvent)

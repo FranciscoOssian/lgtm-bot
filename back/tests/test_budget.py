@@ -57,7 +57,7 @@ def test_call_model_counts_new_tokens_not_the_resend(monkeypatch):
     run = SimpleNamespace(cancel=asyncio.Event(), emit=lambda e: _noop(), usage={"input": 0, "output": 0, "cost": 0.0, "calls": 0},
                           final_text="", error_detail=None, approvals={}, headless=False)
     rc = SimpleNamespace(run=run, conv_id="c1", rules={}, model_cfg=SimpleNamespace(label="m"), provider=SimpleNamespace(), spec=None,
-                         system=[{"text": "s", "cache": True}], tctx=SimpleNamespace(active_servers=set(), mcp_servers={}, only_tools=None),
+                         system=[{"text": "s", "cache": True}], tctx=SimpleNamespace(active_tools=set(), mcp_servers={}, only_tools=None),
                          max_iter=25, token_budget=150_000, deadline=9e18, task_run_id=None, msg_ids={}, only_tools=None, call=False)
     state = {"history": [{"role": "user", "text": "hi"}], "pending": [], "iterations": 0, "tokens": 0, "stop": None}
     out = asyncio.run(agent.call_model(state, {"configurable": {"rc": rc}}))

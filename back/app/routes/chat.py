@@ -166,7 +166,8 @@ async def approve(rid: str, call_id: str, body: Approval):
     run = MANAGER.runs.get(rid)
     fut = run.approvals.get(call_id) if run else None
     if not fut or fut.done():
-        raise HTTPException(404, "no pending approval")
+        # the run may already have settled this call itself (e.g. the execution policy denied it): not a crash
+        raise HTTPException(409, "this approval is no longer pending")
     fut.set_result(body.decision)
     return {"ok": True}
 
@@ -180,6 +181,6 @@ async def answer_question(rid: str, call_id: str, body: Answer):
     run = MANAGER.runs.get(rid)
     fut = run.approvals.get(call_id) if run else None
     if not fut or fut.done():
-        raise HTTPException(404, "no pending question")
+        raise HTTPException(409, "this question is no longer pending")
     fut.set_result(body.answer.strip() or "deny")
     return {"ok": True}

@@ -1,0 +1,81 @@
+# Gaps — what is verified and what is not
+
+The live answer to "what can I trust today?". It replaces the old root `STATUS.md`, which was a chronological log
+(dated entries, superseded statements). History and *why* live in `docs/decisions.md` and `git log`; this file only
+keeps what is true **now**. Update it when a gap closes or a new one appears.
+
+## Verified (what the gates cover)
+- **Back-end unit tests** (`cd back && pytest tests`): the harness rules (autonomy `decide()`, `run_tools()` verdicts,
+  loop limits), memory/summaries, hooks, execution policy (DSL + CLI), per-tool MCP discovery, push fan-out/encryption,
+  registry, web search, tools. No DB, no network.
+- **Contract** (`back/tests/test_contract.py`): the OpenAPI snapshot is current, every operation is typed and
+  secured, the SSE `RunEvent` union is documented.
+- **Back-end e2e** (`back/tests/e2e.py` against a real PostgreSQL 16 + `back/tests/fake_provider.py`): API key
+  enforcement, streaming + usage, approval allow/deny, autonomy rules, `allow_session` not unlocking `exec`,
+  execution policy denial, repeat-failure hook, path traversal, memory, `ask_user`, workspace files, `follow_up`,
+  regenerate, unattended approval → main thread, morning brief/timezone/pause, scheduler, tool discovery search.
+  Needs the app with `EMBEDDED_WORKER=true` (the scheduler test relies on it).
+- **Startup** (`back/tests/test_startup.py` with `DATABASE_URL` set): the real app lifespan.
+- **Front-end**: `tsc`, `next build`, and `npm run verify` (mock API + production server + Playwright/Chrome at
+  desktop and 390×844, light and dark): no console errors, no horizontal overflow, tab bar/drawer/sheet behaviors,
+  composer, streamed reply, tap targets, manifest/icons/service worker, key flows (bell, tasks, memory, voice sheet,
+  connectors, calls, push toggle states). The smoke test runs against the **mock API**, not the real backend.
+- **Layers/lint**: `ruff`, `import-linter` (routes are a leaf), `scripts/quality.sh full` runs all of the above.
+- **Docker**: images build (`docker compose build`) and the backend runs in the container; deploy script dry-runs
+  with a fake `gcloud`/`docker`.
+- Earlier, same engine: MCP stdio client against a local MCP server; Kokoro TTS measured in Portuguese (~14 s first
+  sentence, then ~1.3 s).
+
+## Not verified (gaps)
+- **Real model providers** (DeepSeek/OpenAI/Anthropic) — only the fake provider was exercised in tests. This includes
+  the **summarization model** (compaction), **embeddings/semantic memory**, and real **prompt-cache** behavior with
+  appended tool schemas (order is append-only by construction, no live cache-hit measurement).
+- **A real MCP server end-to-end** through `mcp_search_tools` / `mcp_load_tools` (tests use a fake `tools_cache`);
+  MCP over HTTP; every connector registry entry (`verified:false`); the real MCP Registry (only unit-tested against a
+  fake server).
+- **Push to a real device** (FCM/Apple): delivery, iOS Safari installed-PWA behavior, and a phone re-registering
+  after the per-device toggle fix. The push routes were exercised live against Postgres with a fake push service.
+- **Browser push round-trip / service worker in a real browser**: only the mock-API smoke test and API-level tests.
+- **Voice with real hardware**: a real microphone, echo/barge-in with speakers, real cloud voices (OpenAI, ElevenLabs,
+  Deepgram Aura), yes/no keywords with real speech, call latency on the owner's machine, the call on a phone.
+- **Whisper**: real model download, speed, silence threshold (`VOICED_RMS`) with a real microphone; Web Speech on
+  iOS/Android; the dictation text display with real speech.
+- **Docker/Podman full deploy on a real VM** via `gcloud compute ssh/scp` (the deploy script was dry-run with fakes;
+  the real SSH run was the owner's, not part of the test suite). GitHub Actions/registry were removed.
+- **Policy DSL against adversarial shell quoting**: prefix rules and the `bash -c "..."` hook are covered;
+  `sh -c "…"`/`eval`/`xargs` are not.
+- **PWA install on a real phone**; `npm run api:pull` (written, not exercised).
+- **Not built (known open items from the original plan)**: `get_memory(id)` tool, routing feedback loop (thumbs/retries),
+  OAuth flow against a real provider (the manager exists, no live run), classifier-based auto-routing (rule-based only),
+  real-voice STT quality check for pt-BR, real MCP registry call.
+- **Motion quality**: the smoke test only checks that nothing breaks; judge it by using the app.
+- **`back/tests/test_registry.py::test_download_saves_copy_and_failure_keeps_list`** fails in this environment
+  (pre-existing env failure; deselected by `scripts/quality.sh`).
+
+## Backlog (ideas, not decided)
+Ideas raised but not decided or scheduled: migrate the remaining legacy-CSS screens/forms to Tailwind + shadcn
+primitives (Button, Input, Select, Dialog replacing `confirm()`, Tabs); per-agent shape choice; richer motion for
+task completion; i18n (pt-BR); landing page; pgvector for embeddings; login for multi-user/remote exposure; classify
+community registry servers into the store's categories with a small "decision" model (Laya / a new model role).
+
+## Known limits / deviations (by design)
+- Dots/Duet are reproduced from **public descriptions**, not the products; `AgentDots` is an original implementation.
+- No OAuth for connectors (tokens/env supplied by the user). The morning brief is only as useful as the apps connected.
+- `bash` is approval-gated, **not sandboxed**; inside Docker it runs as an unprivileged user in the back container,
+  with access to its workspace volume and network.
+- Embeddings are float arrays + in-process cosine (pgvector planned). Single user, no login (localhost only).
+- Memory extraction is batched/deferred; rolling summaries are heuristic (compaction uses the summarization role model).
+- The browser smoke test covers the UI against the mock API only; the real e2e covers the backend separately.
+
+## How to run the gates
+```bash
+scripts/quality.sh fast     # ruff + tsc
+scripts/quality.sh full     # fast + import-linter + contract + unit tests + next build + npm run verify
+cd back && pytest tests     # unit tests (excludes the 2 env-dependent ones: test_startup needs DATABASE_URL/keys,
+                            # and the pre-existing registry download test)
+cd back && pytest tests/test_contract.py
+# e2e needs a Postgres, the fake provider on :9101 and the app with API_KEY=testkey, EMBEDDED_WORKER=true:
+python -m uvicorn tests.fake_provider:app --port 9101
+python -m uvicorn app.main:app --port 8000
+python tests/e2e.py
+```

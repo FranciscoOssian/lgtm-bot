@@ -690,7 +690,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Web Push availability, VAPID public key and device count */
+        /** Web Push availability, VAPID public key, device count and whether this device is subscribed */
         get: operations["push_config_api_push_config_get"];
         put?: never;
         post?: never;
@@ -711,7 +711,7 @@ export interface paths {
         put?: never;
         /** Register or refresh this device's push subscription */
         post: operations["push_subscribe_api_push_subscribe_post"];
-        /** Remove a device subscription (by endpoint) */
+        /** Remove a device subscription (by endpoint query parameter) */
         delete: operations["push_unsubscribe_api_push_subscribe_delete"];
         options?: never;
         head?: never;
@@ -729,6 +729,23 @@ export interface paths {
         put?: never;
         /** Send a test notification to every active device */
         post: operations["push_test_api_push_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/push/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a device subscription (endpoint in the JSON body; for navigator.sendBeacon on page hide) */
+        post: operations["push_unsubscribe_body_api_push_unsubscribe_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1064,6 +1081,12 @@ export interface components {
              * @default false
              */
             paused?: boolean;
+            /**
+             * Policy File
+             * @description Path to a declarative execution policy file (prefix_rule DSL, see app/policy.py). Empty = the bundled policy (back/app/policy/execpolicy.py).
+             * @default
+             */
+            policy_file?: string;
         };
         /** Answer */
         Answer: {
@@ -1096,6 +1119,12 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Reason
+             * @description Why the approval is needed (e.g. the execution policy rule's justification)
+             * @default null
+             */
+            reason?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -1188,6 +1217,55 @@ export interface components {
              * @enum {string}
              */
             type: "call_end";
+        };
+        /** Compact */
+        Compact: {
+            /**
+             * Error
+             * @default null
+             */
+            error?: string | null;
+            /**
+             * Folded
+             * @default 0
+             */
+            folded?: number;
+            /**
+             * I
+             * @description Sequence number; resume with ?from=<i+1>
+             * @default null
+             */
+            i?: number | null;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept?: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "started" | "done" | "failed";
+            /**
+             * Tokens After
+             * @default 0
+             */
+            tokens_after?: number;
+            /**
+             * Tokens Before
+             * @default 0
+             */
+            tokens_before?: number;
+            /**
+             * Trigger
+             * @default budget
+             */
+            trigger?: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "compact";
         };
         /** ConvIn */
         ConvIn: {
@@ -1833,6 +1911,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Reason
+             * @description Why the approval is needed (e.g. the execution policy rule's justification)
+             */
+            reason?: string | null;
             /** Run Id */
             run_id: string;
             /** Title */
@@ -1932,6 +2015,12 @@ export interface components {
              * @default
              */
             public_key?: string;
+            /**
+             * Subscribed
+             * @description True when the subscription identified by the `endpoint` query parameter is registered and active on the server (this device)
+             * @default false
+             */
+            subscribed?: boolean;
         };
         /** PushSubscribeIn */
         PushSubscribeIn: {
@@ -1992,6 +2081,14 @@ export interface components {
              * @default 0
              */
             sent?: number;
+        };
+        /** PushUnsubscribeIn */
+        PushUnsubscribeIn: {
+            /**
+             * Endpoint
+             * @description The browser's push endpoint (subscription.toJSON().endpoint) to remove
+             */
+            endpoint: string;
         };
         /** QuestionRequest */
         QuestionRequest: {
@@ -2277,7 +2374,7 @@ export interface components {
              */
             web?: "allow" | "ask" | "block";
         };
-        RunEvent: components["schemas"]["RunStart"] | components["schemas"]["MemoryRetrieval"] | components["schemas"]["AssistantStart"] | components["schemas"]["TextDelta"] | components["schemas"]["ReasoningDelta"] | components["schemas"]["ToolCallEv"] | components["schemas"]["ApprovalRequest"] | components["schemas"]["QuestionRequest"] | components["schemas"]["ToolResult"] | components["schemas"]["UsageEv"] | components["schemas"]["TodoUpdate"] | components["schemas"]["WorkspaceChanged"] | components["schemas"]["ErrorEv"] | components["schemas"]["CallEnd"] | components["schemas"]["Done"];
+        RunEvent: components["schemas"]["RunStart"] | components["schemas"]["MemoryRetrieval"] | components["schemas"]["AssistantStart"] | components["schemas"]["TextDelta"] | components["schemas"]["ReasoningDelta"] | components["schemas"]["ToolCallEv"] | components["schemas"]["ApprovalRequest"] | components["schemas"]["QuestionRequest"] | components["schemas"]["ToolResult"] | components["schemas"]["UsageEv"] | components["schemas"]["TodoUpdate"] | components["schemas"]["WorkspaceChanged"] | components["schemas"]["ErrorEv"] | components["schemas"]["CallEnd"] | components["schemas"]["Compact"] | components["schemas"]["Done"];
         /** RunStart */
         RunStart: {
             /**
@@ -4464,7 +4561,10 @@ export interface operations {
     };
     push_config_api_push_config_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description This device's push endpoint (subscription.toJSON().endpoint) to check `subscribed` for */
+                endpoint?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4478,6 +4578,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PushConfigOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4562,6 +4671,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PushTestResult"];
+                };
+            };
+        };
+    };
+    push_unsubscribe_body_api_push_unsubscribe_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushUnsubscribeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

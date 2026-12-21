@@ -200,11 +200,17 @@ async def put_rules_cfg(b: RulesConfig, s: AsyncSession = Depends(get_session)):
 
 @r.get("/config/agent", response_model=AgentConfig)
 async def get_agent_cfg(s: AsyncSession = Depends(get_session)):
-    return AgentConfig(**{k: v for k, v in (await get_setting(s, "agent")).items() if k in ("paused", "name")})
+    return AgentConfig(**{k: v for k, v in (await get_setting(s, "agent")).items() if k in ("paused", "name", "policy_file")})
 
 
 @r.put("/config/agent", response_model=AgentConfig, summary="Rename the agent / pause or resume all background work")
 async def put_agent_cfg(b: AgentConfig, s: AsyncSession = Depends(get_session)):
+    from .. import policy as exec_policy
+    if b.policy_file.strip():
+        try:
+            exec_policy.Policy.from_file(b.policy_file.strip())
+        except exec_policy.PolicyError as e:
+            raise HTTPException(422, f"invalid policy file: {e}")
     await put_setting(s, "agent", b.model_dump())
     return b
 
