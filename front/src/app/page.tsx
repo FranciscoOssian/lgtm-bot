@@ -11,6 +11,7 @@ import { Group, Row, Section } from "@/components/ui/List";
 import Switch from "@/components/ui/Switch";
 import { MicButton, VoiceStrip } from "@/components/voice/Mic";
 import { ago, api, tz } from "@/lib/api";
+import { useAppState } from "@/lib/app-state";
 import { Err, msgOf, useGet } from "@/lib/ui";
 import { useVoice } from "@/lib/voice/useVoice";
 
@@ -19,8 +20,7 @@ const when = (iso: string) => { const d = new Date(iso), t = d.toLocaleTimeStrin
 
 export default function Home() {
   const router = useRouter();
-  const { data: h, reload } = useGet("/api/home", undefined, 4000);
-  const { data: appr, reload: reloadAppr } = useGet("/api/approvals", undefined, 4000);
+  const { home: h, approvals: appr, reloadHome, reloadApprovals } = useAppState();
   const { data: models } = useGet("/api/models");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,12 +39,13 @@ export default function Home() {
     voice.release(); setBusy(true); setErr(null);
     try {
       const c = await api.post("/api/conversations", { json: { title: t.slice(0, 40) } });
+      window.dispatchEvent(new Event("convs-changed"));
       await api.post("/api/conversations/{cid}/messages", { path: { cid: c.id }, json: { text: t, tz: tz() } });
       router.push(`/c/${c.id}`);
     } catch (e) { setErr(msgOf(e)); setBusy(false); }
   };
   const setBrief = async (on: boolean) => {
-    try { await api.post("/api/brief", { json: { enabled: on, timezone: tz(), hour: 8, minute: 30 } }); reload(); } catch (e) { setErr(msgOf(e)); }
+    try { await api.post("/api/brief", { json: { enabled: on, timezone: tz(), hour: 8, minute: 30 } }); reloadHome(); } catch (e) { setErr(msgOf(e)); }
   };
 
   const state = !h ? "idle" : h.paused ? "paused" : (appr?.length ?? 0) > 0 ? "waiting" : h.running.length ? "working" : "idle";
@@ -64,7 +65,7 @@ export default function Home() {
 
       {(h?.keys_unreadable ?? 0) > 0 && <Group><Row icon="key" tone="amber" title="Your saved keys can't be read" sub="The app's secret changed. Enter the keys again" href="/settings/models" chev /></Group>}
       {models && models.length === 0 && <Group><Row icon="sparkle" tone="amber" title="Connect a model to begin" sub="Add DeepSeek, OpenAI, Anthropic…" href="/settings/models" chev /></Group>}
-      <NeedsYou items={appr ?? []} onDone={() => { reloadAppr(); reload(); }} />
+      <NeedsYou items={appr ?? []} onDone={() => { reloadApprovals(); reloadHome(); }} />
 
       <div className="xcomposer">
         <VoiceStrip v={voice} />

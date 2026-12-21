@@ -1,22 +1,62 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "./api/client";
+import { api, ApiError, getWithSignal } from "./api/client";
 import type { Op, Opts, PathsWith } from "./api/client";
 
 type GetPaths = PathsWith<"get">;
 type GetOp<P extends GetPaths> = Op<P, "get">;
 type GetRes<P extends GetPaths> = Awaited<ReturnType<typeof api.get<P>>>;
 
-/** Typed GET with optional polling. `opts` (path/query params) is part of the cache key. */
+/** Typed GET with optional polling. `opts` (path/query params) is part of the cache key.
+ *  One in-flight request per hook: polling skips while busy, manual `reload()` cancels the previous request,
+ *  key changes/unmount abort pending work, and stale responses can never overwrite newer state. */
 export function useGet<P extends GetPaths>(path: P, opts?: Opts<GetOp<P>>, intervalMs = 0) {
   const [data, setData] = useState<GetRes<P> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const key = path + JSON.stringify(opts ?? {});
   const optsRef = useRef(opts); optsRef.current = opts;
-  const reload = useCallback(() => (api.get as (p: P, o?: unknown) => Promise<GetRes<P>>)(path, optsRef.current)
-    .then((d) => { setData(d); setError(null); })
-    .catch((e: unknown) => setError(e instanceof ApiError || e instanceof Error ? e.message : String(e))), [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { reload(); if (intervalMs) { const t = setInterval(() => { if (!document.hidden) reload(); }, intervalMs); return () => clearInterval(t); } }, [reload, intervalMs]);
+  const keyRef = useRef(key); keyRef.current = key;
+  const mountedRef = useRef(false);
+  const seqRef = useRef(0);
+  const ctlRef = useRef<AbortController | null>(null);
+
+  const reload = useCallback(() => {
+    if (!mountedRef.current) return Promise.resolve();
+    const myKey = key, myOpts = optsRef.current;
+    const seq = ++seqRef.current;
+    ctlRef.current?.abort();
+    const ctl = new AbortController();
+    ctlRef.current = ctl;
+    return getWithSignal(path, myOpts, ctl.signal)
+      .then((d) => {
+        if (!mountedRef.current || ctl.signal.aborted || seq !== seqRef.current || keyRef.current !== myKey) return;
+        setData(d as GetRes<P>); setError(null);
+      })
+      .catch((e: unknown) => {
+        if (!mountedRef.current || ctl.signal.aborted || seq !== seqRef.current || keyRef.current !== myKey) return;
+        setError(e instanceof ApiError || e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => { if (ctlRef.current === ctl) ctlRef.current = null; });
+  }, [key, path]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    mountedRef.current = true;
+    reload();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const poll = () => { if (!document.hidden && !ctlRef.current) reload(); };
+    if (intervalMs) {
+      timer = setInterval(poll, intervalMs);
+      document.addEventListener("visibilitychange", poll);
+    }
+    return () => {
+      mountedRef.current = false;
+      if (timer) clearInterval(timer);
+      if (intervalMs) document.removeEventListener("visibilitychange", poll);
+      seqRef.current++;
+      ctlRef.current?.abort();
+      ctlRef.current = null;
+    };
+  }, [reload, intervalMs]);
   return { data, error, reload };
 }
 

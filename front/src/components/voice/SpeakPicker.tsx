@@ -13,7 +13,7 @@ const SAMPLE: Record<string, string> = { pt: "Oi! Encontrei três vagas novas. Q
 
 /** How the agent talks on calls, on this device: the browser's voice, a local voice on the server, or a cloud voice with your key. */
 export default function SpeakPicker() {
-  const status = useGet("/api/tts/status", undefined, 3000), cfg = useGet("/api/config/tts");
+  const status = useGet("/api/tts/status", undefined, 10000), cfg = useGet("/api/config/tts");
   const [engine, setEngine] = useState<SpeakEngine>("browser"), [voice, setVoice] = useState<string | undefined>();
   const [voices, setVoices] = useState<string[]>([]), [key, setKey] = useState(""), [base, setBase] = useState("");
   const [err, setErr] = useState<string | null>(null), [saved, setSaved] = useState(false), [playing, setPlaying] = useState(false);

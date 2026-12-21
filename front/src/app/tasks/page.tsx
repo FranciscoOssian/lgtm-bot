@@ -15,7 +15,7 @@ const when = (iso: string) => { const d = new Date(iso), t = d.toLocaleTimeStrin
   return d.toDateString() === n.toDateString() ? `Today ${t}` : d.toDateString() === tom.toDateString() ? `Tomorrow ${t}` : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " " + t; };
 
 export default function Tasks() {
-  const { data, error, reload } = useGet("/api/tasks", undefined, 6000);
+  const { data, error, reload } = useGet("/api/tasks", undefined, 10000);
   const [runs, setRuns] = useState<Record<string, S["TaskRunOut"][]>>({});
   const [form, setForm] = useState<{ open: boolean; task: S["TaskOut"] | null; seed?: Partial<Draft> }>({ open: false, task: null });
   const [openId, setOpenId] = useState<string | null>(null), [err, setErr] = useState<string | null>(null);

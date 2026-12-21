@@ -21,4 +21,4 @@ conversations CRUD · `GET /main` · `POST /conversations/{id}/messages` · `/re
 API key (constant-time) · Fernet-encrypted secrets, masked on read · WS: Origin allow-list + single-use 60 s ticket · workspace path confinement (symlink-safe) · SSRF guard on `web_fetch` · bash approval-gated (**not a sandbox**; minimal env, deny-list, time/output caps) · refuses to start with default secrets · tool/web/file content treated as untrusted data in the system prompt.
 
 ## Known deviations
-Embeddings stored as float arrays with in-process cosine (not pgvector yet) · OAuth for connectors not implemented (token/env based) · see `/docs/gaps.md`.
+Embeddings stored as pgvector vectors (requires the `pgvector` extension; `init_db` migrates legacy float arrays) · OAuth for connectors not implemented (token/env based) · see `/docs/gaps.md`.

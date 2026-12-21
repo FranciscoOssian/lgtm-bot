@@ -90,20 +90,35 @@ def test_cap_words_keeps_newest_within_budget():
     assert kept == lines[:2]
 
 
+def test_vector_type_formats_and_parses():
+    from app.models import Vector
+    v = Vector()
+    assert v.bind_processor(None)([1.0, 2.5, -3.0]) == "[1.0,2.5,-3.0]"
+    assert v.bind_processor(None)(None) is None
+    rp = v.result_processor(None, None)
+    assert rp("[1,2.5,-3]") == [1.0, 2.5, -3.0]
+    assert rp(None) is None
+    assert memory._vec_text([1.0, 2.5]) == "[1.0,2.5]"
+
+
 def test_pinned_memories_always_present_and_bounded():
 
     rows = [SimpleNamespace(id=f"m{i}", kind="procedural" if i == 0 else "profile", text=("word " * 50) + f"#{i}", updated_at=None) for i in range(12)]
+    seen = {}
 
     class FakeResult:
         def scalars(self): return self
         def all(self): return rows
 
     class FakeSession:
-        async def execute(self, _q): return FakeResult()
+        async def execute(self, q):
+            seen["cols"] = [c.key for c in q.selected_columns]
+            return FakeResult()
 
     pinned = asyncio.run(memory.pinned_memories(FakeSession()))
     assert pinned and sum(len(p["text"].split()) for p in pinned) <= memory.PINNED_MAX_WORDS + 60
     assert len(pinned) < 12
+    assert seen["cols"] == ["id", "kind", "text"]  # never loads the embedding
 
 
 def test_build_system_blocks_and_memory_frame(monkeypatch):

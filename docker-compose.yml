@@ -3,7 +3,7 @@
 services:
   db:
     profiles: ["local"]                  # skipped when you use an external database (see README → "External Postgres")
-    image: pgvector/pgvector:pg16        # plain postgres:16 also works; pgvector is the planned upgrade path
+    image: pgvector/pgvector:pg16        # pgvector is required; init_db enables it and migrates legacy float-array embeddings
     restart: unless-stopped
     environment:
       POSTGRES_USER: agent

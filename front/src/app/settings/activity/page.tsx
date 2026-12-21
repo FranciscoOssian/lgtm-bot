@@ -34,8 +34,8 @@ const PERIODS = [{ value: "1", label: "Today" }, { value: "7", label: "7 days" }
 
 export default function Activity() {
   const [days, setDays] = useState("7");
-  const usage = useGet("/api/usage/summary", { query: { days: +days } }, 10000);
-  const events = useGet("/api/events", { query: { limit: 500, days: +days } }, 8000);
+  const usage = useGet("/api/usage/summary", { query: { days: +days } }, 20000);
+  const events = useGet("/api/events", { query: { limit: 500, days: +days } }, 15000);
   const [openKind, setOpenKind] = useState<string | null>(null);
   const u = usage.data;
   const { tot, parts } = useMemo(() => {

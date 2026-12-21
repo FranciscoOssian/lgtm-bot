@@ -100,6 +100,24 @@ async def agent_paused(s: AsyncSession) -> bool:
     return bool((await get_setting(s, "agent")).get("paused"))
 
 
+_provider_key_status: int | None = None
+
+
+def invalidate_provider_key_cache() -> None:
+    """Drop the cached `keys_unreadable` count after provider configuration changes (single-worker process cache)."""
+    global _provider_key_status
+    _provider_key_status = None
+
+
+async def unreadable_provider_keys(s: AsyncSession) -> int:
+    """Number of providers whose stored key cannot be decrypted; cached until provider config changes."""
+    global _provider_key_status
+    if _provider_key_status is None:
+        rows = (await s.execute(select(Provider))).scalars().all()
+        _provider_key_status = sum(1 for p in rows if p.api_key_enc and not decrypt(p.api_key_enc))
+    return _provider_key_status
+
+
 async def main_conversation_id(s: AsyncSession) -> str:
     r = await s.execute(select(Conversation).where(Conversation.kind == "main").limit(1))
     c = r.scalar_one_or_none()

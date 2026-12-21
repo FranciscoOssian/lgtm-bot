@@ -34,7 +34,7 @@ function Cards({ items, onPick }: { items: Cand[]; onPick: (c: Cand) => void }) 
 }
 
 export default function Connectors() {
-  const srv = useGet("/api/mcp/servers", undefined, 8000);
+  const srv = useGet("/api/mcp/servers", undefined, 20000);
   const [q, setQ] = useState(""), [tab, setTab] = useState("popular");
   const [adding, setAdding] = useState<Cand | null>(null), [openId, setOpenId] = useState<string | null>(null), [regOpen, setRegOpen] = useState(false);
   const [reg, setReg] = useState<S["RegistryList"] | null>(null), [retry, setRetry] = useState(0), [loading, setLoading] = useState(true);

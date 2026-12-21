@@ -27,10 +27,20 @@ const fill = (tpl: string, params?: Record<string, unknown>) => tpl.replace(/\{(
 /** Every request ends: after this many seconds it fails with a clear message instead of spinning forever. */
 export const TIMEOUT_S = 60;
 
-async function request(method: Method, tpl: string, opts: { path?: Record<string, unknown>; query?: Record<string, unknown>; json?: unknown } = {}): Promise<unknown> {
+async function request(method: Method, tpl: string, opts: { path?: Record<string, unknown>; query?: Record<string, unknown>; json?: unknown; signal?: AbortSignal } = {}): Promise<unknown> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT_S * 1000);
+  const ctl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, TIMEOUT_S * 1000);
+  const onAbort = () => ctl.abort();
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      clearTimeout(timer);
+      const err = new Error("Aborted"); err.name = "AbortError"; throw err;
+    }
+    opts.signal.addEventListener("abort", onAbort, { once: true });
+  }
   let res: Response;
   try {
     res = await fetch(fill(tpl, opts.path) + (qs.size ? `?${qs}` : ""), {
@@ -41,9 +51,10 @@ async function request(method: Method, tpl: string, opts: { path?: Record<string
       signal: ctl.signal,
     });
   } catch (e) {
+    if (opts.signal?.aborted) throw e; // caller cancelled: `useGet` ignores this
     // status 0 = never got an answer. Two different stories for the user: slow vs. unreachable.
-    throw new ApiError(0, ctl.signal.aborted ? `No answer after ${TIMEOUT_S} s. The server may be busy or stuck.` : "Can't reach the app server. Is it running?");
-  } finally { clearTimeout(timer); }
+    throw new ApiError(0, timedOut ? `No answer after ${TIMEOUT_S} s. The server may be busy or stuck.` : "Can't reach the app server. Is it running?");
+  } finally { clearTimeout(timer); opts.signal?.removeEventListener("abort", onAbort); }
   if (res.status === 502 || res.status === 503 || res.status === 504) throw new ApiError(res.status, "The app is up, but the agent server is not answering.");
   if (!res.ok) {
     let msg = res.statusText || `HTTP ${res.status}`, code: string | undefined;
@@ -62,6 +73,10 @@ const make = <M extends Method>(m: M) =>
     request(m, path as string, (args[0] ?? {}) as never) as Promise<Ok<Op<P, M>>>;
 
 export const api = { get: make("get"), post: make("post"), put: make("put"), patch: make("patch"), delete: make("delete") };
+
+/** Typed GET with caller cancellation (used by `useGet`; not part of the public `api` surface). */
+export const getWithSignal = <P extends PathsWith<"get">>(path: P, opts: Opts<Op<P, "get">> | undefined, signal: AbortSignal): Promise<Ok<Op<P, "get">>> =>
+  request("get", path as string, { ...(opts ?? {}), signal } as never) as Promise<Ok<Op<P, "get">>>;
 
 /** Non-JSON endpoints (not callable through `api`): build URLs for the browser. */
 export const runStreamUrl = (runId: string, from = 0) => `/api/runs/${encodeURIComponent(runId)}/stream?from=${from}`;

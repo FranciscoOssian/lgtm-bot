@@ -138,7 +138,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
       setMsgs((m) => [...m, { id: "tmp" + Date.now(), role: "user", text, reasoning: "", tool_calls: [], attachments: atts.map((a) => ({ name: a.name })) }]);
       stick.current = true;
       const { run_id } = await api.post("/api/conversations/{cid}/messages", { path: { cid }, json: { text, attachments: atts, tz: tz() } });
-      if (!id) { router.replace(`/c/${cid}`); return; } // the new page mounts and re-attaches to the live run
+      if (!id) { window.dispatchEvent(new Event("convs-changed")); router.replace(`/c/${cid}`); return; } // the new page mounts and re-attaches to the live run
       attach(run_id, cid);
     } catch (e) { setError(msgOf(e)); }
   };

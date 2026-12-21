@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..core import get_rules, get_setting, put_setting, spec_for
+from ..core import get_rules, get_setting, invalidate_provider_key_cache, put_setting, spec_for
 from ..db import get_session
 from ..models import ModelConfig, Provider
 from ..providers import ProviderError, complete_text
@@ -92,6 +92,7 @@ async def create_provider(b: ProviderIn, s: AsyncSession = Depends(get_session))
     p = Provider(name=b.name, kind=b.kind, base_url=b.base_url.rstrip("/"), api_key_enc=encrypt(b.api_key), enabled=b.enabled)
     s.add(p)
     await s.commit()
+    invalidate_provider_key_cache()
     return prov_out(p)
 
 
@@ -105,6 +106,7 @@ async def update_provider(pid: str, b: ProviderIn, s: AsyncSession = Depends(get
     if b.api_key:  # empty = keep current key
         p.api_key_enc = encrypt(b.api_key)
     await s.commit()
+    invalidate_provider_key_cache()
     return prov_out(p)
 
 
@@ -114,6 +116,7 @@ async def delete_provider(pid: str, s: AsyncSession = Depends(get_session)):
     if p:
         await s.delete(p)
         await s.commit()
+        invalidate_provider_key_cache()
     return {"ok": True}
 
 

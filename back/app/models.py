@@ -12,9 +12,10 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    cast,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
 
 from .db import Base
 
@@ -94,6 +95,36 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(TS, default=now)
 
 
+class Vector(UserDefinedType):
+    """PostgreSQL pgvector `vector` column without the pgvector Python package (unconstrained dimensions)."""
+    cache_ok = True
+
+    def get_col_spec(self, **kw):
+        return "vector"
+
+    def bind_processor(self, dialect):
+        def process(value):
+            if value is None or isinstance(value, str):
+                return value
+            return "[" + ",".join(repr(float(x)) for x in value) + "]"
+        return process
+
+    def result_processor(self, dialect, coltype):
+        def process(value):
+            if value is None or isinstance(value, list):
+                return value
+            if isinstance(value, str):
+                body = value.strip()
+                if body.startswith("[") and body.endswith("]"):
+                    body = body[1:-1]
+                return [float(x) for x in body.split(",") if x.strip()]
+            return [float(x) for x in value]
+        return process
+
+    def bind_expression(self, bindvalue):
+        return cast(bindvalue, self)
+
+
 class Memory(Base):
     __tablename__ = "memories"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
@@ -101,7 +132,7 @@ class Memory(Base):
     text: Mapped[str] = mapped_column(Text)
     project: Mapped[str | None] = mapped_column(String, nullable=True)
     source: Mapped[str] = mapped_column(String, default="agent")  # agent | user | extraction
-    embedding: Mapped[list | None] = mapped_column(ARRAY(Float), nullable=True)
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(), nullable=True)
     embedding_model: Mapped[str | None] = mapped_column(String, nullable=True)
     invalidated_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS, default=now)

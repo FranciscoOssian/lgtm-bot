@@ -3,8 +3,7 @@ import json
 import re
 import time
 
-import numpy as np
-from sqlalchemy import func, or_, select
+from sqlalchemy import Float, cast, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import (
@@ -16,7 +15,7 @@ from .core import (
     spec_for,
 )
 from .db import SessionLocal
-from .models import Conversation, Memory, Message
+from .models import Conversation, Memory, Message, Vector
 from .providers import ProviderError, complete_text, embed_texts
 
 KINDS = {"profile", "episodic", "semantic", "project", "procedural"}
@@ -45,28 +44,33 @@ async def embed(s: AsyncSession, texts: list[str]) -> tuple[list[list[float]], s
     return vecs, f"{prov.id}:{mc.model_id}"
 
 
-def _cos(q: np.ndarray, m: np.ndarray) -> np.ndarray:
-    return (m @ q) / (np.linalg.norm(m, axis=1) * np.linalg.norm(q) + 1e-9)
+def _vec_text(vec: list[float]) -> str:
+    return "[" + ",".join(repr(float(x)) for x in vec) + "]"
+
+
+def _vec_distance(query: list[float]):
+    return Memory.embedding.op("<=>", return_type=Float)(cast(literal(_vec_text(query)), Vector))
 
 
 async def search_memory(s: AsyncSession, query: str, mode: str = "hybrid", limit: int = 5,
                         kind: str | None = None, project: str | None = None) -> list[dict]:
-    base = select(Memory).where(Memory.invalidated_at.is_(None))
+    filters = [Memory.invalidated_at.is_(None)]
     if kind:
-        base = base.where(Memory.kind == kind)
+        filters.append(Memory.kind == kind)
     if project:
-        base = base.where(Memory.project == project)
+        filters.append(Memory.project == project)
     ranks: dict[str, dict[str, int]] = {}
-    rows: dict[str, Memory] = {}
+    rows: dict[str, object] = {}
+    cols = (Memory.id, Memory.kind, Memory.text, Memory.project, Memory.created_at)
 
     if mode in ("keyword", "hybrid"):
         tsv = func.to_tsvector("simple", Memory.text)
         tsq = func.websearch_to_tsquery("simple", query)
-        res = (await s.execute(base.where(tsv.op("@@")(tsq)).order_by(func.ts_rank_cd(tsv, tsq).desc()).limit(20))).scalars().all()
+        res = (await s.execute(select(*cols).where(*filters, tsv.op("@@")(tsq)).order_by(func.ts_rank_cd(tsv, tsq).desc()).limit(20))).all()
         if not res:  # lenient fallback: any term as substring
             terms = [t for t in re.findall(r"\w{3,}", query)][:6]
             if terms:
-                res = (await s.execute(base.where(or_(*[Memory.text.ilike(f"%{t}%") for t in terms])).limit(20))).scalars().all()
+                res = (await s.execute(select(*cols).where(*filters, or_(*[Memory.text.ilike(f"%{t}%") for t in terms])).limit(20))).all()
         for i, m in enumerate(res):
             ranks.setdefault(m.id, {})["kw"] = i + 1
             rows[m.id] = m
@@ -75,14 +79,17 @@ async def search_memory(s: AsyncSession, query: str, mode: str = "hybrid", limit
         emb = await embed(s, [query])
         if emb:
             (qv,), label = emb
-            cand = (await s.execute(base.where(Memory.embedding_model == label, Memory.embedding.is_not(None))
-                                    .order_by(Memory.updated_at.desc()).limit(3000))).scalars().all()
-            if cand:
-                sims = _cos(np.array(qv, dtype=np.float32), np.array([c.embedding for c in cand], dtype=np.float32))
-                for i, idx in enumerate(np.argsort(-sims)[:20]):
-                    if sims[idx] > 0.2:
-                        ranks.setdefault(cand[idx].id, {})["vec"] = i + 1
-                        rows[cand[idx].id] = cand[idx]
+            dist = _vec_distance(qv)
+            cand = (await s.execute(
+                select(*cols, dist.label("dist"))
+                .where(*filters, Memory.embedding_model == label, Memory.embedding.is_not(None),
+                       func.vector_dims(Memory.embedding) == len(qv))
+                .order_by(dist).limit(20)
+            )).all()
+            for i, row in enumerate(cand):
+                if row.dist is not None and 1 - row.dist > 0.2:
+                    ranks.setdefault(row.id, {})["vec"] = i + 1
+                    rows[row.id] = row
 
     scored = sorted(((sum(1 / (60 + r) for r in rk.values()), mid) for mid, rk in ranks.items()), reverse=True)[:limit]
     return [{"id": mid, "kind": rows[mid].kind, "text": rows[mid].text, "project": rows[mid].project,
@@ -97,18 +104,21 @@ async def save_memory(s: AsyncSession, text: str, kind: str = "semantic", projec
     label = emb[1] if emb else None
     vec = emb[0][0] if emb else None
     existing = None
-    cands = (await s.execute(select(Memory).where(Memory.invalidated_at.is_(None), Memory.kind == kind).order_by(Memory.updated_at.desc()).limit(500))).scalars().all()
+    cands = (await s.execute(select(Memory.id, Memory.text).where(Memory.invalidated_at.is_(None), Memory.kind == kind).order_by(Memory.updated_at.desc()).limit(500))).all()
     for c in cands:
         if re.sub(r"\W+", " ", c.text.lower()).strip() == norm:
-            existing = c
+            existing = await s.get(Memory, c.id)
             break
-    if not existing and vec is not None:
-        same = [c for c in cands if c.embedding and c.embedding_model == label]
-        if same:
-            sims = _cos(np.array(vec, dtype=np.float32), np.array([c.embedding for c in same], dtype=np.float32))
-            j = int(np.argmax(sims))
-            if sims[j] > 0.92:
-                existing = same[j]
+    if not existing and vec is not None and label:
+        dist = _vec_distance(vec)
+        row = (await s.execute(
+            select(Memory.id, dist.label("dist"))
+            .where(Memory.invalidated_at.is_(None), Memory.kind == kind, Memory.embedding_model == label,
+                   Memory.embedding.is_not(None), func.vector_dims(Memory.embedding) == len(vec))
+            .order_by(dist).limit(1)
+        )).first()
+        if row and row.dist is not None and 1 - row.dist > 0.92:
+            existing = await s.get(Memory, row.id)
     if existing:
         existing.text, existing.embedding, existing.embedding_model = text, vec, label
         await s.commit()
@@ -139,8 +149,8 @@ def cap_words(lines: list[str], max_words: int = PINNED_MAX_WORDS) -> list[str]:
 async def pinned_memories(s: AsyncSession) -> list[dict]:
     """Small, always-present memory: who the user is and how they want things done. Not retrieval-dependent:
     a preference like 'keep answers short' is never semantically close to the question being asked."""
-    rows = (await s.execute(select(Memory).where(Memory.invalidated_at.is_(None), Memory.kind.in_(PINNED_KINDS))
-                            .order_by(Memory.updated_at.desc()).limit(200))).scalars().all()
+    rows = (await s.execute(select(Memory.id, Memory.kind, Memory.text).where(Memory.invalidated_at.is_(None), Memory.kind.in_(PINNED_KINDS))
+                            .order_by(Memory.updated_at.desc()).limit(200))).all()
     lines = [(m, f"- [{m.id}] ({m.kind}) {m.text}") for m in rows]
     keep = cap_words([line for _, line in lines])
     return [{"id": m.id, "kind": m.kind, "text": line} for (m, line) in lines[:len(keep)]]

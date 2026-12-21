@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import oauth, registry, stt, tts
@@ -72,8 +72,9 @@ def mem_out(m: Memory) -> dict:
 async def list_memories(q: str | None = None, mode: Literal["hybrid", "keyword", "semantic"] = "hybrid", kind: str | None = None, include_invalid: bool = False, s: AsyncSession = Depends(get_session)):
     if q:
         hits = await search_memory(s, q, mode, 30, kind)
-        rows = [await s.get(Memory, h["id"]) for h in hits]
-        return [mem_out(m) | {"score": h["score"]} for m, h in zip(rows, hits) if m]
+        ids = [h["id"] for h in hits]
+        by_id = {m.id: m for m in (await s.execute(select(Memory).where(Memory.id.in_(ids)))).scalars()} if ids else {}
+        return [mem_out(by_id[h["id"]]) | {"score": h["score"]} for h in hits if h["id"] in by_id]
     stmt = select(Memory).order_by(Memory.updated_at.desc()).limit(300)
     if not include_invalid:
         stmt = stmt.where(Memory.invalidated_at.is_(None))
@@ -507,22 +508,28 @@ async def approvals(s: AsyncSession = Depends(get_session)):
 @r.get("/home", response_model=HomeOut, summary="Everything the Home screen needs")
 async def home(s: AsyncSession = Depends(get_session)):
     from ..agent import MANAGER, PENDING
-    from ..core import agent_paused, main_conversation_id
+    from ..core import agent_paused, main_conversation_id, unreadable_provider_keys
     running = [{"run_id": x.id, "conversation_id": x.conversation_id, "headless": x.headless} for x in MANAGER.runs.values() if not x.done]
+    titles: dict[str, str] = {}
+    if running:
+        ids = {x["conversation_id"] for x in running}
+        titles = dict((await s.execute(select(Conversation.id, Conversation.title).where(Conversation.id.in_(ids)))).all())
     for x in running:
-        c = await s.get(Conversation, x["conversation_id"])
-        x["title"] = (c.title if c else "")
+        x["title"] = titles.get(x["conversation_id"], "")
     upcoming = (await s.execute(select(Task).where(Task.enabled.is_(True), Task.next_run_at.is_not(None)).order_by(Task.next_run_at).limit(5))).scalars().all()
-    brief_task = (await s.execute(select(Task).where(Task.title == "Morning brief").limit(1))).scalar_one_or_none()
-    latest = None
-    if brief_task:
-        tr = (await s.execute(select(TaskRun).where(TaskRun.task_id == brief_task.id, TaskRun.status == "completed").order_by(TaskRun.started_at.desc()).limit(1))).scalar_one_or_none()
-        latest = {"text": tr.output, "at": tr.started_at.isoformat()} if tr and tr.output else None
-    unread = (await s.execute(select(func.count()).select_from(Notification).where(Notification.read.is_(False)))).scalar() or 0
-    updates = (await s.execute(select(Notification).order_by(Notification.ts.desc()).limit(5))).scalars().all()
-    from ..models import Provider
-    from ..security import decrypt
-    bad = sum(1 for p in (await s.execute(select(Provider))).scalars().all() if p.api_key_enc and not decrypt(p.api_key_enc))
+    brief_row = (await s.execute(
+        select(Task, TaskRun).outerjoin(TaskRun, and_(TaskRun.task_id == Task.id, TaskRun.status == "completed"))
+        .where(Task.title == "Morning brief").order_by(TaskRun.started_at.desc().nulls_last()).limit(1)
+    )).first()
+    brief_task, brief_run = brief_row if brief_row else (None, None)
+    latest = {"text": brief_run.output, "at": brief_run.started_at.isoformat()} if brief_run and brief_run.output else None
+    notif_rows = (await s.execute(
+        select(Notification, func.count().filter(Notification.read.is_(False)).over().label("unread"))
+        .order_by(Notification.ts.desc()).limit(5)
+    )).all()
+    unread = int(notif_rows[0][1]) if notif_rows else 0
+    updates = [n for n, _ in notif_rows]
+    bad = await unreadable_provider_keys(s)
     return {"keys_unreadable": bad, "paused": await agent_paused(s), "main_id": await main_conversation_id(s), "running": running, "pending_approvals": len(PENDING), "unread": unread,
             "upcoming": [{"id": t.id, "title": t.title, "next_run_at": t.next_run_at.isoformat(), "trigger_type": t.trigger_type} for t in upcoming],
             "brief": {"enabled": bool(brief_task and brief_task.enabled), "id": brief_task.id if brief_task else None, "latest": latest},

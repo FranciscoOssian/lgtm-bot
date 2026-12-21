@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, S } from "@/lib/api";
+import { useAppState } from "@/lib/app-state";
 import { Tooltip } from "radix-ui";
 import Icon from "./Icons";
 import NotifySheet from "./NotifySheet";
@@ -15,29 +16,21 @@ const NAV: [string, string, string][] = [["/", "Home", "home"], ["/chat", "Chat"
 export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const [convs, setConvs] = useState<S["ConversationOut"][]>([]);
-  const [home, setHome] = useState<S["HomeOut"] | null>(null);
+  const { home, convs, agent, reloadHome, reloadConvs, reloadAgent } = useAppState();
   const [open, setOpen] = useState(false);
   const [bell, setBell] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState("light");
-  const [name, setName] = useState("Agent");
+  const name = agent?.name || "Agent";
   const [ask, confirmNode] = useConfirm();
 
-  const load = useCallback(() => {
-    if (document.hidden) return;
-    api.get("/api/conversations").then(setConvs).catch(() => {});
-    api.get("/api/home").then(setHome).catch(() => {});
-    api.get("/api/config/agent").then((a) => setName(a.name || "Agent")).catch(() => {});
-  }, []);
-  useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, [load, path]);
   useEffect(() => { setTheme(document.documentElement.dataset.theme ?? "light"); }, []);
   useEffect(() => { setOpen(false); }, [path]);
   useEffect(() => {
-    const h = () => load(), o = () => setOpen(true), b = () => setBell(true);
-    window.addEventListener("convs-changed", h); window.addEventListener("open-drawer", o); window.addEventListener("open-bell", b);
-    return () => { window.removeEventListener("convs-changed", h); window.removeEventListener("open-drawer", o); window.removeEventListener("open-bell", b); };
-  }, [load]);
+    const o = () => setOpen(true), b = () => setBell(true);
+    window.addEventListener("open-drawer", o); window.addEventListener("open-bell", b);
+    return () => { window.removeEventListener("open-drawer", o); window.removeEventListener("open-bell", b); };
+  }, []);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
 
   const status = !home ? "idle" : home.paused ? "paused" : home.pending_approvals ? "waiting" : home.running.length ? "working" : "idle";
@@ -47,10 +40,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const active = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
 
   const toggleTheme = () => { const t = theme === "dark" ? "light" : "dark"; setTheme(t); document.documentElement.dataset.theme = t; try { localStorage.setItem("theme", t); } catch { /* private mode */ } };
-  const togglePause = async () => { await api.put("/api/config/agent", { json: { paused: !home?.paused, name: name === "Agent" ? "" : name } }); load(); };
+  const togglePause = async () => { await api.put("/api/config/agent", { json: { paused: !home?.paused, name: name === "Agent" ? "" : name } }); await Promise.all([reloadHome(), reloadAgent()]); };
   const del = async (c: S["ConversationOut"]) => {
     if (!(await ask({ title: `Delete “${c.title}”?`, body: "The channel and its messages are removed. This can’t be undone.", action: "Delete" }))) return;
-    await api.delete("/api/conversations/{cid}", { path: { cid: c.id } }); load();
+    await api.delete("/api/conversations/{cid}", { path: { cid: c.id } }); await Promise.all([reloadConvs(), reloadHome()]);
     if (path === `/c/${c.id}`) router.push("/");
   };
 
@@ -89,7 +82,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           {NAV.map(([h, l, i]) => <Link key={h} href={h} className={active(h) ? "active" : ""}><Icon n={i} size={22} />{l}</Link>)}
         </nav>
       )}
-      <NotifySheet open={bell} onOpenChange={setBell} onChange={load} />
+      <NotifySheet open={bell} onOpenChange={setBell} onChange={() => { reloadHome(); reloadConvs(); }} />
       {confirmNode}
     </div>
     </Tooltip.Provider>

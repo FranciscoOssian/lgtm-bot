@@ -82,7 +82,7 @@ Open **http://localhost:3000**, then **Settings → Models → Add**: pick a pro
 
 ## External Postgres (Neon, Supabase, RDS…) instead of the local container
 
-In `.env`: delete the `COMPOSE_PROFILES=local` line and set `DATABASE_URL` to the URL your provider shows (`postgresql://…?sslmode=require` works; it is adapted automatically). Then `docker compose up -d --build` starts only `back` and `front`. Tables are created on first start in an empty database. Keep `SECRET_KEY` safe: the encrypted provider keys live in that database. Needs compose ≥ 2.20 (`required: false`).
+In `.env`: delete the `COMPOSE_PROFILES=local` line and set `DATABASE_URL` to the URL your provider shows (`postgresql://…?sslmode=require` works; it is adapted automatically). Then `docker compose up -d --build` starts only `back` and `front`. Tables are created on first start in an empty database; the database must offer the **pgvector** extension (Neon/Supabase do; on RDS enable it first) — `init_db` runs `CREATE EXTENSION IF NOT EXISTS vector` and migrates legacy float-array embeddings. Keep `SECRET_KEY` safe: the encrypted provider keys live in that database. Needs compose ≥ 2.20 (`required: false`).
 
 ## Run without Docker (development)
 

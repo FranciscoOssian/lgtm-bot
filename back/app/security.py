@@ -4,6 +4,7 @@ import hmac
 import json
 import secrets
 import time
+from functools import lru_cache
 
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException, Security
@@ -12,9 +13,14 @@ from fastapi.security import APIKeyHeader
 from .config import get_settings
 
 
-def _fernet() -> Fernet:
-    key = base64.urlsafe_b64encode(hashlib.sha256(get_settings().secret_key.encode()).digest())
+@lru_cache(maxsize=8)
+def _fernet_for(secret_key: str) -> Fernet:
+    key = base64.urlsafe_b64encode(hashlib.sha256(secret_key.encode()).digest())
     return Fernet(key)
+
+
+def _fernet() -> Fernet:
+    return _fernet_for(get_settings().secret_key)
 
 
 def encrypt(value: str | None) -> str | None:

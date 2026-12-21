@@ -48,6 +48,12 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
 - **Not built (known open items from the original plan)**: `get_memory(id)` tool, routing feedback loop (thumbs/retries),
   OAuth flow against a real provider (the manager exists, no live run), classifier-based auto-routing (rule-based only),
   real-voice STT quality check for pt-BR, real MCP registry call.
+- **pgvector semantic retrieval**: SQL (cosine ranking, model + dimension filters, hybrid RRF) was exercised against the
+  configured external PostgreSQL in rolled-back transactions (pgvector 0.8.7, `embedding` already `vector`); real
+  embedding generation was not exercised (no embedding role configured; fake provider has no `/embeddings`). The
+  legacy `double precision[]` → `vector` conversion and index creation in `init_db` have not run against a legacy DB yet.
+- **Performance measurements on the 2 vCPU / 1 GB VPS**: not measured here. The front-end request reductions and
+  `/api/home` query consolidation are implemented, but CPU/RAM/swap/OOM numbers under load still need collection.
 - **Motion quality**: the smoke test only checks that nothing breaks; judge it by using the app.
 - **`back/tests/test_registry.py::test_download_saves_copy_and_failure_keeps_list`** fails in this environment
   (pre-existing env failure; deselected by `scripts/quality.sh`).
@@ -55,7 +61,7 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
 ## Backlog (ideas, not decided)
 Ideas raised but not decided or scheduled: migrate the remaining legacy-CSS screens/forms to Tailwind + shadcn
 primitives (Button, Input, Select, Dialog replacing `confirm()`, Tabs); per-agent shape choice; richer motion for
-task completion; i18n (pt-BR); landing page; pgvector for embeddings; login for multi-user/remote exposure; classify
+task completion; i18n (pt-BR); landing page; login for multi-user/remote exposure; classify
 community registry servers into the store's categories with a small "decision" model (Laya / a new model role).
 
 ## Known limits / deviations (by design)
@@ -63,7 +69,8 @@ community registry servers into the store's categories with a small "decision" m
 - No OAuth for connectors (tokens/env supplied by the user). The morning brief is only as useful as the apps connected.
 - `bash` is approval-gated, **not sandboxed**; inside Docker it runs as an unprivileged user in the back container,
   with access to its workspace volume and network.
-- Embeddings are float arrays + in-process cosine (pgvector planned). Single user, no login (localhost only).
+- Embeddings live in pgvector; semantic ranking is an exact filtered scan in PostgreSQL (no ANN index yet — dimensions
+  can vary per embedding model and the corpus is small). Single user, no login (localhost only).
 - Memory extraction is batched/deferred; rolling summaries are heuristic (compaction uses the summarization role model).
 - The browser smoke test covers the UI against the mock API only; the real e2e covers the backend separately.
 
