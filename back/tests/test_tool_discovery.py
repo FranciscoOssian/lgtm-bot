@@ -98,6 +98,10 @@ def test_new_tools_are_appended_at_the_end_of_the_tool_array(tmp_path):
 
 def test_search_falls_back_to_the_registry_when_nothing_is_connected(tmp_path, monkeypatch):
     from app import registry
+    from app.integrations import composio as composio_mod
+    monkeypatch.setattr(composio_mod, "SNAPSHOT_FILE", tmp_path / "no-composio.json")
+    monkeypatch.setattr(composio_mod, "api_key", lambda: "")
+    composio_mod.reset_cache()
     entries = [
         {"id": "drive", "name": "Google Drive", "tagline": "Search and upload files", "description": "files", "category": "files", "official": True,
          "publisher": {"name": "Google", "url": "https://google.com"}, "tools": ["search_files", "create_file"], "links": {}, "connect": {"transport": "http", "url": "https://x", "auth": "oauth"}},
@@ -129,6 +133,10 @@ def test_system_prompt_describes_per_tool_discovery(tmp_path):
 
 def test_registry_fallback_uses_kick_and_caps_results(tmp_path, monkeypatch):
     from app import registry
+    from app.integrations import composio as composio_mod
+    monkeypatch.setattr(composio_mod, "SNAPSHOT_FILE", tmp_path / "no-composio.json")
+    monkeypatch.setattr(composio_mod, "api_key", lambda: "")
+    composio_mod.reset_cache()
     kicked = []
     fake = SimpleNamespace(items=[], kick=lambda *a, **k: kicked.append(1))
     monkeypatch.setattr(registry, "cache", fake)

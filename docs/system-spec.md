@@ -358,7 +358,13 @@ An integration definition should describe its connection method, authentication 
 
 A catalog entry is not automatically a trusted server.
 
-### 8.2 MCP Security
+### 8.2 Integration providers (multi-provider registry)
+- **Domain vs provider:** `Integration` (canonical service key) · `Provider` (catalog/connection hub: `json` + MCP, `composio`, future hubs via `INTEGRATION_PROVIDERS`) · `Connection` (a row in `mcp_servers` with `provider`, `integration_key`, `provider_ref`) · `Tool` (normalized `ToolDef`). `back/app/integrations/` owns the interfaces and orchestration; provider adapters (`json_provider.py` for the registry/MCP path, `composio.py` for Composio) translate provider payloads into domain shapes. The agent, routes and UI do not contain provider conditionals.
+- **Discovery:** the JSON registries (several sources, `registry.MultiRegistry`) are merged in memory and searched locally (keyword score); the Composio catalog is a local snapshot file (`composio-registry.json`, built once from `GET /api/v3.1/toolkits` and used as a cache; no per-search API calls, never loaded/rebuilt automatically while it exists). Categories from both providers are mapped to the canonical set and merged in the Connectors chips; `/api/integrations/search` accepts `category` and returns category counts. Suggestions group offers by canonical integration key and show provider options; `mcp_search_tools` searches connected tools locally (BM25) plus remote Composio search lazily, and `mcp_load_tools` resolves only requested schemas. Composio tool search/schema/execution goes through the native SDK (`AsyncComposio` sessions); catalog/tool schema/connected-account status use the v3.1 REST API. No Composio meta tools, workbench, proxy execute or triggers are exposed; our autonomy rules, hooks, approvals, timeouts and `MCP_MAX_ACTIVE = 30` remain authoritative.
+- **Persistence/config:** `mcp_servers.provider` (`mcp` default, `composio`), `integration_key`, `provider_ref` (JSON); `init_db` adds them with `ALTER TABLE ... IF NOT EXISTS`. `COMPOSIO_API_KEY` is server-side env; `user_id`/`session_id` live in Setting `composio`; tokens stay at Composio. Remove revokes the Composio connected account; disconnect is local. Registry URLs live in Setting `registry` (`{"urls": [...]}`); each source caches under `registry-cache/`. API: `/api/integrations/{providers|search|resolve|connect|connect/finish}` and `/api/config/registry` alongside the existing `/api/mcp/*` routes.
+- **UI:** Connectors keeps the JSON catalog browse/categories/popular and adds on-demand Composio search under a provider section; connected rows and chat cards show provider options (JSON/MCP vs Composio); Composio connects through a hosted Connect Link finished on `/oauth/callback`.
+
+### 8.3 MCP Security
 
 Treat MCP tools and their results as untrusted external inputs.
 

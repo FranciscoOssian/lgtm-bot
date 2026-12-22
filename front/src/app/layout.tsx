@@ -16,7 +16,7 @@ export const viewport: Viewport = {
   width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content",
   themeColor: [{ media: "(prefers-color-scheme: light)", color: "#ffffff" }, { media: "(prefers-color-scheme: dark)", color: "#1c1c1b" }],
 };
-const THEME = `try{var t=localStorage.getItem("theme");if(!t)t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t}catch(e){}`;
+const THEME = `(function(){var d="light";try{if(matchMedia("(prefers-color-scheme: dark)").matches)d="dark"}catch(e){}try{var s=localStorage.getItem("theme");if(s==="dark"||s==="light")d=s}catch(e){}document.documentElement.dataset.theme=d})()`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

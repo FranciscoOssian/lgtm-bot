@@ -36,3 +36,16 @@ See `.agents/skills/api-contract-sync`. Never edit `schema.d.ts` or the snapshot
 - `POST /api/push/subscribe` (`PushSubscribeIn { endpoint, keys{p256dh,auth}, label, user_agent }`) → `PushSubscribeOut`; upserts by endpoint and reactivates it. 409 when push is not configured, 422 for an invalid body.
 - `DELETE /api/push/subscribe?endpoint=…` → `Ok`; removes the subscription for that endpoint.
 - `POST /api/push/test` → `PushTestResult { sent, failed, removed, errors }`; 404 when there are no active devices. 404/410 from a push service deactivates that subscription.
+
+## Multi-provider integrations (2026-12-21)
+- `McpServerOut` gains `provider` (`mcp|composio`), `integration_key`, `tools_count`; `transport` accepts `composio`. Existing `/api/mcp/servers` and `/api/mcp/registry` keep their routes.
+- `GET /api/integrations/providers` → `IntegrationProviderOut[] { id, name, configured, state, detail }`.
+- `GET /api/integrations/search?q=&provider=&limit=` → `IntegrationSearchOut { items: IntegrationItem[], providers: IntegrationProviderOut[] }`; `items` group provider options under one canonical `integration_key` and carry `installed`.
+- `GET /api/integrations/resolve?refs=provider:ref,...` → `IntegrationResolveOut { items: IntegrationItem[] }` (used by chat connect cards; a ref without a provider defaults to `json`).
+- `POST /api/integrations/connect` (`IntegrationConnectIn { provider, provider_ref, redirect_uri?, name?, description? }`) → `IntegrationConnectOut { status: pending|connected|error, connection?, redirect_url?, pending_id?, error? }`; for Composio starts a hosted Connect Link. `POST /api/integrations/connect/finish` (`IntegrationFinishIn { pending_id }`) confirms the connection after the callback returns.
+- `suggest_connector` tool result cards now include `provider`, `provider_ref`, `integration_key` and `providers[]` options; the old `id` remains the primary provider ref.
+
+## Multi-registry and provider categories (2026-12-21)
+- `RegistryConfig` is now `{ sources: RegistrySourceConfig[], env_url, state, detail, entries, updated_at }`; `RegistryConfigIn` is `{ urls: string[] | null }` (null/empty falls back to `REGISTRY_URL`; each URL is downloaded and validated before saving). `RegistrySourceConfig` has `{ url, source: ui|env, state, detail, entries, updated_at }`.
+- `GET /api/integrations/search` gains `category` (optional) and returns `categories: RegistryCategory[]` with merged counts from JSON registries + the Composio snapshot.
+- The Composio catalog snapshot (`back/data/composio-registry.json`, schema `lgtm-bot.composio-registry/v1`) is a local cache, not an API route; generate it with `back/scripts/build_composio_registry.py`.

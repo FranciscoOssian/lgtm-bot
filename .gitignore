@@ -16,3 +16,7 @@ back/registry.json
 back/registry.tmp
 .ruff_cache/
 .pytest_cache/
+.agent/
+.claude/
+back/registry-cache/
+back/data/composio-registry.json

@@ -13,6 +13,8 @@ from .. import oauth, registry, stt, tts
 from ..config import get_settings
 from ..core import get_setting, put_setting
 from ..db import get_session
+from ..integrations import composio
+from ..integrations import service as integrations
 from ..memory import reembed_all, save_memory, search_memory
 from ..models import (
     Conversation,
@@ -28,6 +30,12 @@ from ..scheduler import compute_next, run_task
 from ..schemas import (
     EventOut,
     HomeOut,
+    IntegrationConnectIn,
+    IntegrationConnectOut,
+    IntegrationFinishIn,
+    IntegrationProviderOut,
+    IntegrationResolveOut,
+    IntegrationSearchOut,
     McpServerOut,
     MemoryOut,
     NotificationOut,
@@ -269,10 +277,19 @@ class McpIn(BaseModel):
 
 def mcp_out(m: McpServer, sign: dict | None = None) -> dict:
     from ..security import decrypt_json
+    provider = getattr(m, "provider", None) or "mcp"
+    ref = getattr(m, "provider_ref", None) if isinstance(getattr(m, "provider_ref", None), dict) else {}
+    tools_count = int(ref.get("tools_count") or len(m.tools_cache or []) or 0)
+    if provider == "composio":
+        signin, signin_client = ("signed_in" if m.status == "connected" else "needed"), None
+    else:
+        signin = "none" if not sign else "signed_in" if sign["signed_in"] else "needed"
+        signin_client = (sign or {}).get("client")
     return {"id": m.id, "slug": m.slug, "name": m.name, "description": m.description, "transport": m.transport, "command": m.command, "args": m.args, "url": m.url,
             "env_keys": list(decrypt_json(m.env_enc).keys()), "enabled": m.enabled, "status": m.status, "last_error": m.last_error,
             "tools": [{"name": t["name"], "description": t["description"], "readonly": t.get("readonly", False)} for t in m.tools_cache], "tool_policy": m.tool_policy, "catalog_id": m.catalog_id,
-            "signin": "none" if not sign else "signed_in" if sign["signed_in"] else "needed", "signin_client": (sign or {}).get("client")}
+            "provider": provider, "integration_key": getattr(m, "integration_key", None), "tools_count": tools_count,
+            "signin": signin, "signin_client": signin_client}
 
 
 async def mcp_outs(ms: list[McpServer]) -> list[dict]:
@@ -309,7 +326,7 @@ async def mcp_registry(q: str = Query("", max_length=60), category: str | None =
 
 def registry_config() -> dict:
     c = registry.cache
-    return {"url": c.url, "source": c.url_from, "env_url": c.env_url, "state": c.state, "detail": c.error, "entries": len(c.items),
+    return {"sources": c.source_configs(), "env_url": c.env_url, "state": c.state, "detail": c.error, "entries": len(c.items),
             "updated_at": datetime.fromtimestamp(c.updated_at, timezone.utc).isoformat() if c.updated_at else None}
 
 
@@ -320,17 +337,29 @@ async def get_registry_config():
 
 @r.put("/config/registry", response_model=RegistryConfig)
 async def put_registry_config(b: RegistryConfigIn, s: AsyncSession = Depends(get_session)):
-    """Use another registry URL without restarting: it is downloaded now and only saved when it is a valid registry file."""
-    url = (b.url or "").strip() or None
+    """Save the list of JSON registry URLs (empty/null falls back to REGISTRY_URL). New URLs are downloaded and validated first."""
     c = registry.cache
-    if url:
-        if not url.startswith("https://"):
+    urls: list[str] = []
+    for raw in (b.urls or []):
+        u = (raw or "").strip()
+        if not u:
+            continue
+        if not u.startswith("https://"):
             raise HTTPException(422, "The registry URL must start with https://")
-        if not await c.refresh(url):
-            raise HTTPException(422, f"Couldn't use that file: {c.error}")
-    c.ui_url = url
-    await put_setting(s, "registry", {"url": url})
-    if not url:
+        if u not in urls:
+            urls.append(u)
+    existing = {src.url for src in c.sources if src.url}
+    for u in urls:
+        if u in existing:
+            continue
+        tmp = registry.Registry(file=registry.cache_file_for(u))
+        if not await tmp.refresh(u):
+            raise HTTPException(422, f"Couldn't use that file ({u}): {tmp.error}")
+    c.configure(urls or None)
+    await put_setting(s, "registry", {"urls": urls})
+    if urls:
+        c.kick()
+    else:
         c.kick(force=True)   # back to REGISTRY_URL
     return registry_config()
 
@@ -385,6 +414,19 @@ async def mcp_connect(mid: str, s: AsyncSession = Depends(get_session)):
     m = await s.get(McpServer, mid)
     if not m:
         raise HTTPException(404)
+    if (getattr(m, "provider", None) or "mcp") == "composio":
+        try:
+            st = await composio.refresh_status(integrations.snapshot(m))
+            if st.get("active"):
+                m.status, m.enabled, m.last_error = "connected", True, None
+                if st.get("account_id"):
+                    m.provider_ref = {**(m.provider_ref or {}), "connected_account_id": st["account_id"]}
+            else:
+                m.status, m.enabled, m.last_error = "configured", False, "Sign-in required"
+        except Exception as e:
+            m.status, m.enabled, m.last_error = "error", False, f"Composio: {type(e).__name__}: {str(e)[:200]}"
+        await s.commit()
+        return await mcp_out1(m)
     snap = {"id": m.id, "transport": m.transport, "command": m.command, "args": m.args, "url": m.url, "env_enc": m.env_enc}
     try:
         tools = await mcp_client.list_tools(snap)
@@ -409,10 +451,143 @@ async def mcp_disconnect(mid: str, s: AsyncSession = Depends(get_session)):
 async def mcp_delete(mid: str, s: AsyncSession = Depends(get_session)):
     m = await s.get(McpServer, mid)
     if m:
+        if (getattr(m, "provider", None) or "mcp") == "composio":
+            await composio.delete_connected_account(integrations.snapshot(m))
         await s.delete(m)
         await s.commit()
     await oauth.forget(mid)
     return {"ok": True}
+
+
+# ------------------------------------------------------------ provider-agnostic integrations
+def _connection_status_map(rows: list[McpServer]) -> dict[tuple[str, str], str]:
+    out: dict[tuple[str, str], str] = {}
+    for m in rows:
+        provider = getattr(m, "provider", None) or "mcp"
+        ref = getattr(m, "provider_ref", None) if isinstance(getattr(m, "provider_ref", None), dict) else {}
+        if provider == "composio":
+            key = str(ref.get("toolkit") or "")
+        else:
+            key = m.catalog_id or ""
+        if key:
+            out[(provider, key)] = m.status
+    return out
+
+
+def _decorate_items(items: list[dict], rows: list[McpServer]) -> list[dict]:
+    status = _connection_status_map(rows)
+    out = []
+    for it in items:
+        opts = []
+        installed = None
+        for o in it.get("providers") or []:
+            st = status.get((o.get("connection_provider", ""), o.get("provider_ref", "")))
+            opts.append({**o, "installed": st})
+            if st and not installed:
+                installed = st
+        out.append({**it, "providers": opts, "installed": installed})
+    return out
+
+
+@r.get("/integrations/providers", response_model=list[IntegrationProviderOut], summary="Configured integration catalog providers")
+async def integration_providers():
+    return [p.public() for p in integrations.provider_statuses()]
+
+
+@r.get("/integrations/search", response_model=IntegrationSearchOut, summary="Search integrations across configured providers")
+async def integration_search(q: str = Query("", max_length=100), provider: str | None = Query(None, max_length=40), category: str | None = Query(None, max_length=30),
+                             limit: int = Query(12, ge=1, le=200), s: AsyncSession = Depends(get_session)):
+    offers = await integrations.search_integrations(q, limit=limit, provider=provider, category=category)
+    cards = integrations.group_offers(offers)
+    rows = list((await s.execute(select(McpServer))).scalars())
+    return {"items": _decorate_items(cards, rows), "providers": [p.public() for p in integrations.provider_statuses()],
+            "categories": await integrations.categories(provider)}
+
+
+@r.get("/integrations/resolve", response_model=IntegrationResolveOut, summary="Resolve chat-card references into integration descriptors")
+async def integration_resolve(refs: str = Query("", max_length=1000, description="Comma-separated provider:ref pairs (provider defaults to json)"),
+                              s: AsyncSession = Depends(get_session)):
+    parsed: list[tuple[str, str]] = []
+    for raw in refs.split(",")[:10]:
+        raw = raw.strip()
+        if not raw:
+            continue
+        if ":" in raw:
+            prov, _, ref = raw.partition(":")
+            parsed.append((prov.strip() or "json", ref.strip()))
+        else:
+            parsed.append(("json", raw))
+    cards = await integrations.resolve_refs(parsed)
+    rows = list((await s.execute(select(McpServer))).scalars())
+    return {"items": _decorate_items(cards, rows)}
+
+
+@r.post("/integrations/connect", response_model=IntegrationConnectOut, summary="Start a connection for a provider-backed integration")
+async def integration_connect(b: IntegrationConnectIn, s: AsyncSession = Depends(get_session)):
+    offer = await integrations.get_offer(b.provider, b.provider_ref)
+    if not offer:
+        raise HTTPException(404, "integration not found in this provider")
+    if offer.connection_provider != "composio":
+        raise HTTPException(422, "Use the connector flow (/api/mcp/servers) for MCP integrations.")
+    redirect_uri = (b.redirect_uri or "").strip() or (get_settings().origins[0].rstrip("/") + "/oauth/callback" if get_settings().origins else None)
+    if redirect_uri and not any(redirect_uri == o.rstrip("/") + "/oauth/callback" for o in get_settings().origins):
+        raise HTTPException(422, "Sign-in only returns to this app's own addresses.")
+    rows = list((await s.execute(select(McpServer).where(McpServer.provider == "composio"))).scalars())
+    m = next((r for r in rows if isinstance(r.provider_ref, dict) and r.provider_ref.get("toolkit") == offer.provider_ref), None)
+    if not m:
+        base = "composio-" + (offer.provider_ref or "app").lower().replace("_", "-")
+        base = "".join(c if c.isalnum() or c == "-" else "-" for c in base).strip("-")[:40] or "composio-app"
+        taken = {r.slug for r in (await s.execute(select(McpServer))).scalars()}
+        slug, i = base, 2
+        while slug in taken:
+            slug, i = f"{base}-{i}", i + 1
+        meta = offer.raw.get("meta") if isinstance(offer.raw.get("meta"), dict) else {}
+        m = McpServer(slug=slug, name=(b.name or offer.name)[:80], description=(b.description or offer.description)[:300], transport="composio",
+                      provider="composio", integration_key=offer.integration_key, catalog_id=offer.provider_ref,
+                      provider_ref={"toolkit": offer.provider_ref, "tools_count": meta.get("tools_count") or 0, "icon": offer.icon,
+                                    "category": offer.category, "publisher": offer.publisher}, status="configured", enabled=False)
+        s.add(m)
+        await s.commit()
+        await s.refresh(m)
+    try:
+        res = await composio.start_connect(offer.provider_ref, m.id, redirect_uri)
+        m.last_error = None
+        await s.commit()
+        return {"status": "pending", "connection": await mcp_out1(m), "redirect_url": res.redirect_url, "pending_id": res.pending_id}
+    except Exception as e:
+        m.status, m.enabled, m.last_error = "error", False, f"{type(e).__name__}: {str(e)[:300]}"
+        await s.commit()
+        return {"status": "error", "connection": await mcp_out1(m), "error": m.last_error}
+
+
+@r.post("/integrations/connect/finish", response_model=IntegrationConnectOut, summary="Finish a hosted connection after the user returns")
+async def integration_connect_finish(b: IntegrationFinishIn, s: AsyncSession = Depends(get_session)):
+    res = await composio.finish_connect(b.pending_id)
+    if res.status == "connected":
+        mid = (res.metadata or {}).get("connection_id")
+        m = await s.get(McpServer, mid) if mid else None
+        if not m:
+            return {"status": "error", "error": "The connection record was removed."}
+        toolkit = (res.metadata or {}).get("toolkit") or (m.provider_ref or {}).get("toolkit") or ""
+        ref = {**(m.provider_ref or {}), "toolkit": toolkit, "connected_account_id": (res.metadata or {}).get("connected_account_id")}
+        try:
+            offer = await composio.get_toolkit(str(toolkit))
+            if offer:
+                meta = offer.raw.get("meta") if isinstance(offer.raw.get("meta"), dict) else {}
+                ref["tools_count"] = meta.get("tools_count") or ref.get("tools_count") or 0
+                ref["icon"] = offer.icon or ref.get("icon")
+                ref["category"] = offer.category or ref.get("category")
+                m.name, m.description = offer.name[:80], offer.description[:300]
+        except Exception:
+            pass
+        m.provider_ref, m.status, m.enabled, m.last_error = ref, "connected", True, None
+        await s.commit()
+        return {"status": "connected", "connection": await mcp_out1(m)}
+    if res.status == "pending":
+        mid = (res.metadata or {}).get("connection_id")
+        m = await s.get(McpServer, mid) if mid else None
+        return {"status": "pending", "connection": await mcp_out1(m) if m else None}
+    return {"status": "error", "error": res.error or "Could not finish the connection."}
 
 
 # ------------------------------------------------------------ sign-in (OAuth) for remote MCP servers

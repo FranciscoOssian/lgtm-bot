@@ -902,6 +902,386 @@
         "title": "HomeUpdate",
         "type": "object"
       },
+      "IntegrationConnectIn": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "provider": {
+            "maxLength": 40,
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_ref": {
+            "maxLength": 200,
+            "title": "Provider Ref",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "<this app's origin>/oauth/callback for hosted Connect Links",
+            "title": "Redirect Uri"
+          }
+        },
+        "required": [
+          "provider",
+          "provider_ref"
+        ],
+        "title": "IntegrationConnectIn",
+        "type": "object"
+      },
+      "IntegrationConnectOut": {
+        "properties": {
+          "connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpServerOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "pending_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Id"
+          },
+          "redirect_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redirect Url"
+          },
+          "status": {
+            "enum": [
+              "connected",
+              "pending",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "IntegrationConnectOut",
+        "type": "object"
+      },
+      "IntegrationFinishIn": {
+        "properties": {
+          "pending_id": {
+            "maxLength": 200,
+            "title": "Pending Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pending_id"
+        ],
+        "title": "IntegrationFinishIn",
+        "type": "object"
+      },
+      "IntegrationItem": {
+        "properties": {
+          "auth_kind": {
+            "title": "Auth Kind",
+            "type": "string"
+          },
+          "category": {
+            "default": "other",
+            "title": "Category",
+            "type": "string"
+          },
+          "connection_provider": {
+            "title": "Connection Provider",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed"
+          },
+          "integration_key": {
+            "title": "Integration Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "official": {
+            "default": false,
+            "title": "Official",
+            "type": "boolean"
+          },
+          "provider": {
+            "description": "Catalog provider that supplied the primary option (json, composio...)",
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_ref": {
+            "title": "Provider Ref",
+            "type": "string"
+          },
+          "providers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/IntegrationOptionOut"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "publisher": {
+            "default": "",
+            "title": "Publisher",
+            "type": "string"
+          },
+          "signin": {
+            "default": false,
+            "title": "Signin",
+            "type": "boolean"
+          },
+          "tagline": {
+            "default": "",
+            "title": "Tagline",
+            "type": "string"
+          }
+        },
+        "required": [
+          "integration_key",
+          "name",
+          "provider",
+          "provider_ref",
+          "connection_provider",
+          "auth_kind"
+        ],
+        "title": "IntegrationItem",
+        "type": "object"
+      },
+      "IntegrationOptionOut": {
+        "properties": {
+          "auth_kind": {
+            "title": "Auth Kind",
+            "type": "string"
+          },
+          "connection_provider": {
+            "title": "Connection Provider",
+            "type": "string"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Status of the connection for this provider option, if any",
+            "title": "Installed"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "official": {
+            "title": "Official",
+            "type": "boolean"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_ref": {
+            "title": "Provider Ref",
+            "type": "string"
+          },
+          "signin": {
+            "title": "Signin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "provider_ref",
+          "connection_provider",
+          "name",
+          "auth_kind",
+          "signin",
+          "official"
+        ],
+        "title": "IntegrationOptionOut",
+        "type": "object"
+      },
+      "IntegrationProviderOut": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "disabled",
+              "unavailable",
+              "loading",
+              "unset"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "configured",
+          "state"
+        ],
+        "title": "IntegrationProviderOut",
+        "type": "object"
+      },
+      "IntegrationResolveOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IntegrationResolveOut",
+        "type": "object"
+      },
+      "IntegrationSearchOut": {
+        "properties": {
+          "categories": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RegistryCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationProviderOut"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "providers"
+        ],
+        "title": "IntegrationSearchOut",
+        "type": "object"
+      },
       "MainThread": {
         "properties": {
           "id": {
@@ -1113,6 +1493,18 @@
             "title": "Id",
             "type": "string"
           },
+          "integration_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Canonical service key shared across providers (e.g. notion)",
+            "title": "Integration Key"
+          },
           "last_error": {
             "anyOf": [
               {
@@ -1126,6 +1518,16 @@
           },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "default": "mcp",
+            "description": "Connection provider: mcp (JSON registry or custom server) or composio",
+            "enum": [
+              "mcp",
+              "composio"
+            ],
+            "title": "Provider",
             "type": "string"
           },
           "signin": {
@@ -1188,10 +1590,17 @@
             "title": "Tools",
             "type": "array"
           },
+          "tools_count": {
+            "default": 0,
+            "description": "Known tool count (for lazy/dynamic providers) or length of tools",
+            "title": "Tools Count",
+            "type": "integer"
+          },
           "transport": {
             "enum": [
               "stdio",
-              "http"
+              "http",
+              "composio"
             ],
             "title": "Transport",
             "type": "string"
@@ -2387,21 +2796,12 @@
             "description": "REGISTRY_URL, if set",
             "title": "Env Url"
           },
-          "source": {
-            "anyOf": [
-              {
-                "enum": [
-                  "ui",
-                  "env"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Where the URL comes from: saved in the app, or REGISTRY_URL",
-            "title": "Source"
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/RegistrySourceConfig"
+            },
+            "title": "Sources",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -2422,23 +2822,12 @@
                 "type": "null"
               }
             ],
-            "description": "When the list in use was downloaded (ISO)",
+            "description": "When the most recent list was downloaded (ISO)",
             "title": "Updated At"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The URL in use",
-            "title": "Url"
           }
         },
         "required": [
+          "sources",
           "state",
           "entries"
         ],
@@ -2447,18 +2836,21 @@
       },
       "RegistryConfigIn": {
         "properties": {
-          "url": {
+          "urls": {
             "anyOf": [
               {
-                "maxLength": 400,
-                "type": "string"
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "https URL of a registry file; empty/null = go back to REGISTRY_URL",
-            "title": "Url"
+            "description": "https URLs of registry.json files; empty/null = fall back to REGISTRY_URL",
+            "title": "Urls"
           }
         },
         "title": "RegistryConfigIn",
@@ -2800,6 +3192,68 @@
           "name"
         ],
         "title": "RegistryPublisher",
+        "type": "object"
+      },
+      "RegistrySourceConfig": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "source": {
+            "description": "saved in the app, or REGISTRY_URL",
+            "enum": [
+              "ui",
+              "env"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "loading",
+              "unavailable",
+              "unset"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When this list was downloaded (ISO)",
+            "title": "Updated At"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "source",
+          "state",
+          "entries"
+        ],
+        "title": "RegistrySourceConfig",
         "type": "object"
       },
       "RolesConfig": {
@@ -4527,7 +4981,7 @@
         "summary": "Get Registry Config"
       },
       "put": {
-        "description": "Use another registry URL without restarting: it is downloaded now and only saved when it is a valid registry file.",
+        "description": "Save the list of JSON registry URLs (empty/null falls back to REGISTRY_URL). New URLs are downloaded and validated first.",
         "operationId": "put_registry_config_api_config_registry_put",
         "requestBody": {
           "content": {
@@ -5433,6 +5887,259 @@
           }
         ],
         "summary": "Everything the Home screen needs"
+      }
+    },
+    "/api/integrations/connect": {
+      "post": {
+        "operationId": "integration_connect_api_integrations_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationConnectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationConnectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Start a connection for a provider-backed integration"
+      }
+    },
+    "/api/integrations/connect/finish": {
+      "post": {
+        "operationId": "integration_connect_finish_api_integrations_connect_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationFinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationConnectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Finish a hosted connection after the user returns"
+      }
+    },
+    "/api/integrations/providers": {
+      "get": {
+        "operationId": "integration_providers_api_integrations_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IntegrationProviderOut"
+                  },
+                  "title": "Response Integration Providers Api Integrations Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Configured integration catalog providers"
+      }
+    },
+    "/api/integrations/resolve": {
+      "get": {
+        "operationId": "integration_resolve_api_integrations_resolve_get",
+        "parameters": [
+          {
+            "description": "Comma-separated provider:ref pairs (provider defaults to json)",
+            "in": "query",
+            "name": "refs",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Comma-separated provider:ref pairs (provider defaults to json)",
+              "maxLength": 1000,
+              "title": "Refs",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationResolveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Resolve chat-card references into integration descriptors"
+      }
+    },
+    "/api/integrations/search": {
+      "get": {
+        "operationId": "integration_search_api_integrations_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 30,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 12,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationSearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Search integrations across configured providers"
       }
     },
     "/api/main": {

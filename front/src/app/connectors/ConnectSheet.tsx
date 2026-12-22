@@ -10,6 +10,8 @@ import { F } from "@/lib/ui";
 import { Cand, commandLine, emptyLaunch, host, parseEnv, slugify, Tile } from "./model";
 
 export type Submit = { slug: string; name: string; description: string; launch: Cand["launch"]; env: Record<string, string>; catalogId?: string;
+  /** Provider-backed integration (Composio, ...): connect through the provider instead of an MCP server config. */
+  provider?: "composio"; providerRef?: string;
   /** Sign-in instead of a direct connect; client = your own OAuth client, for services without dynamic registration. */
   oauth?: { client_id?: string; client_secret?: string } };
 
@@ -26,7 +28,7 @@ export function Seal({ size = 16 }: { size?: number }) {
 }
 
 function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSubmit: (s: Submit) => Promise<void> }) {
-  const custom = cand.source === "custom", e = cand.entry;
+  const custom = cand.source === "custom", composio = cand.provider === "composio", e = cand.entry;
   const [name, setName] = useState(cand.name);
   const [launch, setLaunch] = useState(cand.launch.command || cand.launch.url || cand.ownUrl ? cand.launch : { ...emptyLaunch });
   const [argv, setArgv] = useState(cand.arg?.value ?? "");
@@ -35,13 +37,13 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
   const [envText, setEnvText] = useState("");
   const [allTools, setAllTools] = useState(false);
   const [busy, setBusy] = useState(false), [err, setErr] = useState<string | null>(null);
-  const signin = e?.connect.auth === "oauth";
+  const signin = composio || e?.connect.auth === "oauth";
   const [needClient, setNeedClient] = useState(e?.connect.oauth_registration === "client_required");
   const [cid, setCid] = useState(""), [csec, setCsec] = useState(""), [copied, setCopied] = useState(false);
   const http = launch.transport === "http";
   const needs = custom ? [] : cand.launch.env;
   const ownOk = !cand.ownUrl || (() => { try { return own.startsWith("https://") && new RegExp(cand.ownUrl!).test(own.trim()); } catch { return own.startsWith("https://"); } })();
-  const ready = !cand.block && (custom ? !!name.trim() && (http ? launch.url.startsWith("http") : !!launch.command.trim())
+  const ready = !cand.block && (composio ? true : custom ? !!name.trim() && (http ? launch.url.startsWith("http") : !!launch.command.trim())
     : needs.every((k) => vals[k]?.trim()) && (!cand.arg || !!argv.trim()) && ownOk && (!signin || !needClient || !!cid.trim()));
 
   const go = async (ev: React.FormEvent) => {
@@ -53,7 +55,8 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
       if (cand.ownUrl) l = { ...l, url: own.trim() };
       const env = custom ? parseEnv(envText) : Object.fromEntries(needs.map((k) => [k, (vals[k] ?? "").trim()]).filter(([, v]) => v));
       await onSubmit({ slug: custom ? slugify(name, taken) : cand.slug, name: name.trim(), description: cand.blurb, launch: l, env, catalogId: cand.catalogId,
-        oauth: signin ? { client_id: needClient ? cid.trim() : undefined, client_secret: needClient ? csec.trim() : undefined } : undefined });
+        provider: composio ? "composio" : undefined, providerRef: composio ? cand.providerRef : undefined,
+        oauth: signin && !composio ? { client_id: needClient ? cid.trim() : undefined, client_secret: needClient ? csec.trim() : undefined } : undefined });
     } catch (x) {
       if (x instanceof ApiError && x.code === "client_required") setNeedClient(true);
       setErr(x instanceof Error ? x.message : String(x)); setBusy(false);
@@ -72,6 +75,7 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
         </span>
         <div className="grow">
           <h3>{custom ? "Add your own" : cand.name}</h3>
+          {composio && <div className="cx-sub clip">via Composio</div>}
           {e && <div className="cx-sub clip">{e.publisher.name}{e.official ? " · Official" : ""}</div>}
           {!custom && <div className="cx-sub cx-clamp">{cand.blurb}</div>}
         </div>
@@ -99,18 +103,20 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
         {needs.map((k) => <F key={k} label={k}><input type="password" autoComplete="off" placeholder={k === "Authorization" ? "Bearer your-token" : undefined} value={vals[k] ?? ""} onChange={(ev) => setVals({ ...vals, [k]: ev.target.value })} /></F>)}
       </>}
 
-      {signin && needClient && !cand.block && <>
+      {composio && <div className="cx-note"><Icon n="cloud" size={16} /><span>Composio manages the sign-in and token refresh. Your tools still follow the permissions in Connectors.</span></div>}
+
+      {signin && needClient && !composio && !cand.block && <>
         <div className="cx-note"><Icon n="key" size={16} /><span>{e?.publisher.name || "This service"} doesn&apos;t let apps register themselves. Create an OAuth client there (type: web application), add this address as an allowed redirect URI, then paste its ID and secret.</span></div>
         <div className="cx-copy"><code>{callbackUrl()}</code><button type="button" className="btn sm" onClick={() => { navigator.clipboard?.writeText(callbackUrl()).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); }}>{copied ? <><Icon n="check" size={14} /> Copied</> : <><Icon n="copy" size={14} /> Copy</>}</button></div>
         <F label="Client ID"><input value={cid} onChange={(ev) => setCid(ev.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} /></F>
         <F label="Client secret"><input type="password" autoComplete="off" value={csec} onChange={(ev) => setCsec(ev.target.value)} /></F>
       </>}
-      {e?.connect.setup && !(signin && needClient) && <div className="cx-note"><Icon n="key" size={16} /><span>{e.connect.setup}</span></div>}
-      {e?.connect.made_for && <div className="cx-note warn"><Icon n="alert" size={16} /><span>This address was built for {e.connect.made_for === "claude" ? "Claude" : e.connect.made_for}. It may refuse other apps.</span></div>}
+      {e?.connect.setup && !(signin && needClient && !composio) && <div className="cx-note"><Icon n="key" size={16} /><span>{e.connect.setup}</span></div>}
+      {!composio && e?.connect.made_for && <div className="cx-note warn"><Icon n="alert" size={16} /><span>This address was built for {e.connect.made_for === "claude" ? "Claude" : e.connect.made_for}. It may refuse other apps.</span></div>}
       {custom && <div className="cx-note warn"><Icon n="alert" size={16} /><span>{http ? "It will see whatever the agent sends it. Only add servers you trust." : "A command runs on this machine with your permissions. Only add what you trust."}</span></div>}
-      {e && !e.official && !e.connect.made_for && <div className="cx-note"><Icon n="cloud" size={16} /><span>Run by {host(e.connect.url) || "a third party"}, not by {e.publisher.name || "the vendor"} itself. It sees what the agent sends it.</span></div>}
+      {!composio && e && !e.official && !e.connect.made_for && <div className="cx-note"><Icon n="cloud" size={16} /><span>Run by {host(e.connect.url) || "a third party"}, not by {e.publisher.name || "the vendor"} itself. It sees what the agent sends it.</span></div>}
 
-      {(links.length > 0 || !custom) && <details className="cx-details"><summary>About</summary>
+      {!composio && (links.length > 0 || !custom) && <details className="cx-details"><summary>About</summary>
         {e?.description && e.description !== cand.blurb && <p className="small" style={{ margin: "0 0 10px" }}>{e.description}</p>}
         {!custom && <><div className="small muted">{http ? "Connects to" : "Runs"}</div><code>{cand.ownUrl && !own ? "your own URL" : commandLine(cand.ownUrl ? { ...launch, url: own } : cand.arg ? { ...launch, args: [...launch.args.slice(0, -1), argv] } : launch)}</code></>}
         {links.length > 0 && <div className="cx-links">{links.map(([k, label]) => <a key={k} href={e!.links[k]!} target="_blank" rel="noopener noreferrer">{label}<Icon n="out" size={13} /></a>)}</div>}
@@ -119,9 +125,9 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
       {err && <div className="banner" role="alert">{err}</div>}
       {cand.block
         ? <div className="cx-blocked" role="note"><Icon n="lock" size={18} /><span>{cand.block}</span></div>
-        : <button className="btn primary wide" type="submit" disabled={!ready || busy}>{busy ? <><Icon n="spin" size={16} spin /> {signin ? "Opening sign-in…" : "Connecting…"}</> : signin ? <><Icon n="lock" size={16} /> Sign in with {e?.publisher.name || cand.name}</> : "Connect"}</button>}
-      {busy && !signin && <div className="cx-sub center" aria-live="polite">The first run can take a minute while packages download.</div>}
-      {signin && !busy && <div className="cx-sub center">You&apos;ll sign in on {e?.publisher.name || "the service"}&apos;s own page and come back here.</div>}
+        : <button className="btn primary wide" type="submit" disabled={!ready || busy}>{busy ? <><Icon n="spin" size={16} spin /> {signin ? "Opening sign-in…" : "Connecting…"}</> : composio ? <><Icon n="lock" size={16} /> Sign in with Composio</> : signin ? <><Icon n="lock" size={16} /> Sign in with {e?.publisher.name || cand.name}</> : "Connect"}</button>}
+      {busy && !signin && !composio && <div className="cx-sub center" aria-live="polite">The first run can take a minute while packages download.</div>}
+      {signin && !busy && <div className="cx-sub center">{composio ? "You'll sign in on Composio's page and come back here." : `You'll sign in on ${e?.publisher.name || "the service"}'s own page and come back here.`}</div>}
     </form>
   );
 }

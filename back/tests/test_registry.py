@@ -65,7 +65,11 @@ def test_download_saves_copy_and_failure_keeps_list(tmp_path):
 def test_suggest_connector_tool(tmp_path, monkeypatch):
     """The agent sends a few words, gets a few words back; the card lists up to 3 matches, skipping what is already connected."""
     from app import registry as regmod
+    from app.integrations import composio as composio_mod
     from app.tools.builtin import suggest_connector
+    monkeypatch.setattr(composio_mod, "SNAPSHOT_FILE", tmp_path / "no-composio.json")
+    monkeypatch.setattr(composio_mod, "api_key", lambda: "")
+    composio_mod.reset_cache()
     f = tmp_path / "registry.json"
     f.write_text(json.dumps(reg(ent("notion", "Notion"), ent("notion-sync", "Notion Sync", official=False), ent("gmail", "Gmail", cat="mail"))))
     monkeypatch.setattr(regmod, "cache", Registry(file=f))

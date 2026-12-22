@@ -22,7 +22,11 @@ const REGISTRY = [
   E("linear", "Linear", "tasks", "Issues, projects and cycles", HTTP("https://mcp.linear.app/mcp", { auth: "oauth" })),
   E("git-tools", "Git Tools", "dev", "Hosted git helper", HTTP("https://git.example.com/mcp"), { official: false, pub: "Acme" }),
 ];
-const CATS = { files: "Files & docs", notes: "Notes & knowledge", tasks: "Tasks & projects", dev: "Developer", web: "Web & search", docs: "Reference docs", other: "Other" };
+const CATS = { files: "Files & docs", notes: "Notes & knowledge", design: "Design", tasks: "Tasks & projects", dev: "Developer", web: "Web & search", docs: "Reference docs", other: "Other" };
+const COMPOSIO = [
+  { integration_key: "notion", name: "Notion", tagline: "Search and edit your Notion pages", description: "Pages, databases and search in Notion.", icon: null, category: "notes", publisher: "Notion", official: false, provider: "composio", provider_ref: "notion", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 17 },
+  { integration_key: "figma", name: "Figma", tagline: "Read design files and comments", description: "Inspect Figma files, frames and comments.", icon: null, category: "design", publisher: "Figma", official: false, provider: "composio", provider_ref: "figma", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 12 },
+];
 const POPULAR = ["google-drive", "notion", "github", "fetch", "deepwiki", "playwright"];
 const state = {
   cardRuns: {},
@@ -39,12 +43,37 @@ const state = {
   runs: {}, askRuns: {}, waiters: {}, drafts: {}, callRuns: {}, rules: { files_read: "allow", files_write: "ask", commands: "block", web: "allow", connectors_read: "allow", connectors_write: "ask", schedule: "ask" },
   agent: { name: "Agent", paused: false }, brief: false,
   mcp: [
-    { id: "m0", slug: "time", name: "Time & Timezones", description: "", transport: "stdio", command: "npx", args: ["-y", "@demo/time"], url: null, env_keys: [], enabled: true, status: "connected", last_error: null, tools: DEMO_TOOLS, tool_policy: {}, catalog_id: "time" },
-    { id: "m1", slug: "broken", name: "Broken demo", description: "", transport: "stdio", command: "nope", args: [], url: null, env_keys: [], enabled: false, status: "error", last_error: "spawn nope ENOENT", tools: [], tool_policy: {}, catalog_id: null },
+    { id: "m0", slug: "time", name: "Time & Timezones", description: "", transport: "stdio", command: "npx", args: ["-y", "@demo/time"], url: null, env_keys: [], enabled: true, status: "connected", last_error: null, tools: DEMO_TOOLS, tool_policy: {}, catalog_id: "time", provider: "mcp", integration_key: "time", tools_count: 2 },
+    { id: "m1", slug: "broken", name: "Broken demo", description: "", transport: "stdio", command: "nope", args: [], url: null, env_keys: [], enabled: false, status: "error", last_error: "spawn nope ENOENT", tools: [], tool_policy: {}, catalog_id: null, provider: "mcp", integration_key: "broken", tools_count: 0 },
   ],
 };
 const json = (res, body, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
 const readBody = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b ? JSON.parse(b) : {})); });
+const providersOut = () => [
+  { id: "json", name: "JSON Registry", configured: true, state: "ready", detail: null },
+  { id: "composio", name: "Composio", configured: true, state: "ready", detail: null },
+];
+const categoriesOut = (prov) => {
+  const counts = {};
+  const add = (items, catOf) => items.forEach((e) => { const c = catOf(e); if (c) counts[c] = (counts[c] ?? 0) + 1; });
+  if (!prov || prov === "json") add(REGISTRY, (e) => e.category);
+  if (!prov || prov === "composio") add(COMPOSIO, (e) => e.category);
+  return Object.entries(counts).map(([id, count]) => ({ id, label: CATS[id] ?? id, count }));
+};
+const registryConfigOut = () => {
+  const urls = state.registryUrls ?? (state.registryUrl ? [state.registryUrl] : []);
+  return {
+    sources: urls.map((url) => ({ url, source: state.registryUrls ? "ui" : "env", state: "ready", detail: null, entries: REGISTRY.length, updated_at: new Date(Date.now() - 2 * 3600e3).toISOString() })),
+    env_url: "https://gist.githubusercontent.com/demo/raw/registry.json", state: "ready", detail: null, entries: REGISTRY.length,
+    updated_at: new Date(Date.now() - 2 * 3600e3).toISOString(),
+  };
+};
+const composioInstalled = (ref) => state.mcp.find((x) => x.provider === "composio" && x.catalog_id === ref)?.status ?? null;
+const composioItem = (it) => ({ ...it, installed: composioInstalled(it.provider_ref), providers: [{ provider: "composio", provider_ref: it.provider_ref, connection_provider: "composio", name: it.name, auth_kind: it.auth_kind, signin: true, official: false, installed: composioInstalled(it.provider_ref) }] });
+const jsonItem = (e) => { const st = state.mcp.find((x) => (x.provider ?? "mcp") !== "composio" && x.catalog_id === e.id)?.status ?? null;
+  return { integration_key: e.id, name: e.name, tagline: e.tagline, description: e.description, icon: e.icon, category: e.category, publisher: e.publisher.name, official: e.official,
+    provider: "json", provider_ref: e.id, connection_provider: "mcp", auth_kind: e.connect.auth, signin: e.connect.auth === "oauth", installed: st,
+    providers: [{ provider: "json", provider_ref: e.id, connection_provider: "mcp", name: e.name, auth_kind: e.connect.auth, signin: e.connect.auth === "oauth", official: e.official, installed: st }] }; };
 
 const models0 = [{ id: "mod1", provider_id: "p1", model_id: "demo-chat", label: "Demo chat", tier: "default", context_window: 128000, max_output: 8192, price_in: 0.3, price_out: 1.2, price_cached: 0.03, supports_tools: true, enabled: true, params: {} }];
 state.models = models0; state.providers = [{ id: "p1", name: "Demo", kind: "openai", base_url: "http://demo", key_hint: "…1234", enabled: true }];
@@ -95,20 +124,50 @@ const routes = [
   ["POST", /^\/api\/push\/test$/, () => ({ sent: (state.pushEndpoints ?? new Set()).size, failed: 0, removed: 0, errors: [] })],
   ["POST", /^\/api\/notifications\/read$/, () => ({ ok: true })],
   ["GET", /^\/api\/mcp\/registry$/, (m, req) => { const u = new URL(req.url, "http://x"), q = (u.searchParams.get("q") ?? "").toLowerCase(), cat = u.searchParams.get("category");
-    const mark = (e) => ({ ...e, installed: state.mcp.find((x) => x.catalog_id === e.id)?.status ?? null });
+    const mark = (e) => ({ ...e, installed: state.mcp.find((x) => (x.provider ?? "mcp") !== "composio" && x.catalog_id === e.id)?.status ?? null });
     const ids = u.searchParams.get("ids");
     let items = ids ? ids.split(",").map((i) => REGISTRY.find((e) => e.id === i)).filter(Boolean) : REGISTRY.filter((e) => !cat || e.category === cat); if (!ids && q.length >= 2) items = items.filter((e) => (e.name + " " + e.tagline + " " + e.tools.join(" ")).toLowerCase().includes(q));
     const counts = {}; REGISTRY.forEach((e) => { counts[e.category] = (counts[e.category] ?? 0) + 1; });
     return { state: "ready", detail: null, total: items.length, categories: Object.entries(CATS).filter(([k]) => counts[k]).map(([id, label]) => ({ id, label, count: counts[id] })),
       popular: q.length < 2 && !cat ? POPULAR.map((i) => mark(REGISTRY.find((e) => e.id === i))) : [], items: items.map(mark) }; }],
-  ["GET", /^\/api\/config\/registry$/, () => ({ url: state.registryUrl, source: "env", env_url: state.registryUrl, state: "ready", detail: null, entries: REGISTRY.length, updated_at: new Date(Date.now() - 2 * 3600e3).toISOString() })],
-  ["PUT", /^\/api\/config\/registry$/, async (m, req) => { const b = await readBody(req); state.registryUrl = b.url ?? state.registryUrl; return { url: state.registryUrl, source: b.url ? "ui" : "env", env_url: "https://gist.githubusercontent.com/demo/raw/registry.json", state: "ready", detail: null, entries: REGISTRY.length, updated_at: new Date().toISOString() }; }],
+  ["GET", /^\/api\/integrations\/providers$/, () => providersOut()],
+  ["GET", /^\/api\/integrations\/search$/, (m, req) => { const u = new URL(req.url, "http://x"), q = (u.searchParams.get("q") ?? "").toLowerCase(), prov = u.searchParams.get("provider"), cat = u.searchParams.get("category");
+    let items = [];
+    if (!prov || prov === "json") items.push(...REGISTRY.filter((e) => (!q || (e.name + " " + e.tagline + " " + e.tools.join(" ")).toLowerCase().includes(q)) && (!cat || e.category === cat)).map(jsonItem));
+    if (!prov || prov === "composio") items.push(...COMPOSIO.filter((e) => (!q || (e.name + " " + e.tagline + " " + e.description).toLowerCase().includes(q)) && (!cat || e.category === cat)).map(composioItem));
+    return { items: items.slice(0, Number(u.searchParams.get("limit") ?? 50)), providers: providersOut(), categories: categoriesOut(prov) }; }],
+  ["GET", /^\/api\/integrations\/resolve$/, (m, req) => { const u = new URL(req.url, "http://x"), refs = (u.searchParams.get("refs") ?? "").split(",").filter(Boolean);
+    const groups = new Map();
+    for (const raw of refs) { const i = raw.indexOf(":"), prov = i > 0 ? raw.slice(0, i) : "json", ref = i > 0 ? raw.slice(i + 1) : raw;
+      let item = null;
+      if (prov === "json") { const e = REGISTRY.find((x) => x.id === ref); if (e) item = jsonItem(e); }
+      else if (prov === "composio") { const c = COMPOSIO.find((x) => x.provider_ref === ref); if (c) item = composioItem(c); }
+      if (!item) continue;
+      const g = groups.get(item.integration_key);
+      if (g) { for (const o of item.providers) if (!g.providers.some((x) => x.provider === o.provider && x.provider_ref === o.provider_ref)) g.providers.push(o); if (!g.installed && item.installed) g.installed = item.installed; }
+      else groups.set(item.integration_key, item);
+    }
+    return { items: [...groups.values()] }; }],
+  ["POST", /^\/api\/integrations\/connect$/, async (m, req) => { const b = await readBody(req);
+    const it = COMPOSIO.find((x) => x.provider_ref === b.provider_ref) ?? { integration_key: b.provider_ref, name: b.name ?? b.provider_ref, description: b.description ?? "", provider_ref: b.provider_ref, tools_count: 0 };
+    let row = state.mcp.find((x) => x.provider === "composio" && x.catalog_id === b.provider_ref);
+    if (!row) { row = { id: "cp" + Date.now(), slug: "composio-" + b.provider_ref, name: b.name ?? it.name, description: b.description ?? it.description, transport: "composio", command: null, args: [], url: null, env_keys: [], enabled: false, status: "configured", last_error: null, tools: [], tool_policy: {}, catalog_id: b.provider_ref, provider: "composio", integration_key: it.integration_key, tools_count: it.tools_count ?? 0, signin: "needed", signin_client: null }; state.mcp.push(row); }
+    const pending_id = "cp-" + Math.random().toString(36).slice(2); (state.composioPending ??= {})[pending_id] = row.id;
+    return { status: "pending", connection: row, redirect_url: "/oauth/callback?composio=1", pending_id }; }],
+  ["POST", /^\/api\/integrations\/connect\/finish$/, async (m, req) => { const b = await readBody(req), mid = (state.composioPending ?? {})[b.pending_id], row = state.mcp.find((x) => x.id === mid);
+    if (!row) return { status: "error", error: "Expired", connection: null, redirect_url: null, pending_id: null };
+    delete state.composioPending[b.pending_id]; Object.assign(row, { status: "connected", enabled: true, signin: "signed_in", last_error: null, tools: [{ name: "search_pages", description: "Search pages", readonly: true }], tools_count: row.tools_count || 1 });
+    return { status: "connected", connection: row, redirect_url: null, pending_id: null }; }],
+  ["GET", /^\/api\/config\/registry$/, () => registryConfigOut()],
+  ["PUT", /^\/api\/config\/registry$/, async (m, req) => { const b = await readBody(req);
+    if (b.urls && b.urls.length) state.registryUrls = b.urls.filter(Boolean); else state.registryUrls = null;
+    return registryConfigOut(); }],
   ["POST", /^\/api\/mcp\/servers\/([^/]+)\/oauth\/start$/, async (m, req) => { const b = await readBody(req); const sv = state.mcp.find((x) => x.id === m[1]); if (sv) sv.signin = "needed";
     return { url: b.redirect_uri + "?state=demo-" + m[1] + "&code=demo-code" }; }],   // the "service" signs you in at once
   ["POST", /^\/api\/oauth\/finish$/, async (m, req, res) => { const b = await readBody(req); const sv = state.mcp.find((x) => "demo-" + x.id === b.state);
     if (!sv) { json(res, { detail: { code: "signin_required", message: "Expired" } }, 400); return "STREAM"; } Object.assign(sv, { status: "connected", enabled: true, signin: "signed_in", signin_client: "dynamic", tools: [{ name: "search", description: "Search", readonly: true }, { name: "create_page", description: "Create a page", readonly: false }] }); return sv; }],
   ["GET", /^\/api\/mcp\/servers$/, () => state.mcp],
-  ["POST", /^\/api\/mcp\/servers$/, async (m, req) => { const b = await readBody(req); const o = { id: "m" + (state.mcp.length + 1) + Date.now() % 1000, slug: b.slug, name: b.name, description: b.description ?? "", transport: b.transport, command: b.command ?? null, args: b.args ?? [], url: b.url ?? null, env_keys: Object.keys(b.env ?? {}), enabled: false, status: "disconnected", last_error: null, tools: [], tool_policy: {}, catalog_id: b.catalog_id ?? null }; state.mcp.push(o); return o; }],
+  ["POST", /^\/api\/mcp\/servers$/, async (m, req) => { const b = await readBody(req); const o = { id: "m" + (state.mcp.length + 1) + Date.now() % 1000, slug: b.slug, name: b.name, description: b.description ?? "", transport: b.transport, command: b.command ?? null, args: b.args ?? [], url: b.url ?? null, env_keys: Object.keys(b.env ?? {}), enabled: false, status: "disconnected", last_error: null, tools: [], tool_policy: {}, catalog_id: b.catalog_id ?? null, provider: "mcp", integration_key: b.catalog_id ?? null, tools_count: 0 }; state.mcp.push(o); return o; }],
   ["POST", /^\/api\/mcp\/servers\/([^/]+)\/connect$/, (m) => { const o = state.mcp.find((x) => x.id === m[1]); o.status = "connected"; o.enabled = true; o.tools = DEMO_TOOLS; return o; }],
   ["POST", /^\/api\/mcp\/servers\/([^/]+)\/disconnect$/, (m) => { const o = state.mcp.find((x) => x.id === m[1]); o.status = "disconnected"; o.enabled = false; return o; }],
   ["PATCH", /^\/api\/mcp\/servers\/([^/]+)$/, async (m, req) => { const o = state.mcp.find((x) => x.id === m[1]); Object.assign(o, await readBody(req)); return o; }],
@@ -183,7 +242,7 @@ const routes = [
     if (state.cardRuns[m[1]]) { // the agent needs an app that isn't connected: a connect card in the chat
       delete state.cardRuns[m[1]];
       const cid = state.runs[m[1]] ?? MAIN, mid = "k" + Date.now(), call = { id: "sg" + mid, name: "suggest_connector", args: { need: "Notion" } };
-      const result = JSON.stringify({ card: [{ id: "notion", name: "Notion", official: true, signin: true }], note: "card shown" }), t = "Notion isn't connected yet. Sign in on the card below and I'll carry on.";
+      const result = JSON.stringify({ card: [{ id: "notion", name: "Notion", official: true, signin: true, provider: "json", provider_ref: "notion", integration_key: "notion", providers: [{ provider: "json", provider_ref: "notion", connection_provider: "mcp", name: "Notion", auth_kind: "oauth", signin: true, official: true }, { provider: "composio", provider_ref: "notion", connection_provider: "composio", name: "Notion", auth_kind: "composio_link", signin: true, official: false }] }], note: "card shown" }), t = "Notion isn't connected yet. Sign in on the card below and I'll carry on.";
       sse(res, [{ type: "run_start", run_id: m[1] }, { type: "assistant_start", message_id: mid, model: "demo" }, { type: "tool_call", ...call }, { type: "tool_result", id: call.id, result, is_error: false, duration_ms: 2 },
         { type: "usage", message_id: mid, input: 200, output: 20, cached: 0, cost: 0, duration_ms: 100 }, { type: "assistant_start", message_id: mid + "b", model: "demo" }, { type: "text_delta", delta: t },
         { type: "usage", message_id: mid + "b", input: 220, output: 20, cached: 0, cost: 0, duration_ms: 100 }, { type: "done", stop_reason: "completed" }]);

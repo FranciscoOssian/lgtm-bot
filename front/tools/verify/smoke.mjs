@@ -116,6 +116,22 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         await page.keyboard.press("Escape"); await page.waitForTimeout(900);
         if (await dlg.count()) fail(`${name}: Escape does not close the sheet`);
       }
+      // provider hub: Composio search on demand -> hosted Connect Link -> callback -> connected with provider details
+      await page.fill("input[role=searchbox]", "figma");
+      await page.waitForSelector("button[aria-label='Add Figma']", { timeout: 5000 }).catch(() => fail(`${name}: Composio search shows no result`));
+      await page.click("button[aria-label='Add Figma']").catch(() => fail(`${name}: Composio card missing`)); await page.waitForTimeout(450);
+      if (!(await page.locator("[role=dialog] button[type=submit]:has-text('Sign in with Composio')").count())) fail(`${name}: Composio sheet has no sign-in`);
+      await page.screenshot({ path: `${OUT}${name}-connectors-composio.png` });
+      await page.click("[role=dialog] button[type=submit]").catch(() => fail(`${name}: Composio sign-in button missing`));
+      await page.waitForURL("**/oauth/callback**", { timeout: 5000 }).catch(() => fail(`${name}: Composio sign-in never reached callback`));
+      await page.waitForSelector("text=Connected", { timeout: 5000 }).catch(() => fail(`${name}: Composio callback never said Connected`));
+      await page.waitForURL("**/connectors", { timeout: 5000 }).catch(() => fail(`${name}: Composio callback did not go back`));
+      await page.waitForSelector(".xrow:has-text('Figma')", { timeout: 5000 }).catch(() => fail(`${name}: Composio connector not in list`));
+      await page.click(".xrow:has-text('Figma') .xhit").catch(() => {}); await page.waitForTimeout(450);
+      if (!(await page.locator("[role=dialog] code:has-text('Composio')").count())) fail(`${name}: Composio server sheet has no provider details`);
+      await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+      await page.click(".xrow:has-text('Figma') .xhit").catch(() => {}); await page.waitForTimeout(450);
+      await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Figma')").catch(() => {}); await page.waitForTimeout(450);
       await page.fill("input[role=searchbox]", ""); await page.waitForTimeout(400);
       await page.click("button[aria-label='Add Google Drive']").catch(() => fail(`${name}: Google Drive card missing from Popular`)); await page.waitForTimeout(500);
       if (!(await page.locator("[role=dialog] input[type=password]").count())) fail(`${name}: a service that needs your own OAuth client does not ask for it`);
@@ -137,6 +153,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
       await page.fill("textarea", "read my notion pages"); await page.keyboard.press("Enter");
       await page.waitForSelector(".xconn button[aria-label='Connect Notion']", { timeout: 6000 }).catch(() => fail(`${name}: no connect card in the chat`));
+      if (!(await page.locator(".xconn button[aria-label='Connect Notion with Composio']").count())) fail(`${name}: chat card does not offer the Composio provider`);
       await page.screenshot({ path: `${OUT}${name}-chat-connect-card.png` });
       await page.click(".xconn button[aria-label='Connect Notion']").catch(() => {}); await page.waitForTimeout(500);
       await page.click("[role=dialog] button[type=submit]:has-text('Sign in')").catch(() => fail(`${name}: card sheet has no Sign in`));

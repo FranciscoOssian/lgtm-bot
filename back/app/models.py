@@ -193,6 +193,9 @@ class McpServer(Base):
     tools_cache: Mapped[list] = mapped_column(JSON, default=list)
     tool_policy: Mapped[dict] = mapped_column(JSON, default=dict)  # tool -> allow|ask|deny
     catalog_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    provider: Mapped[str] = mapped_column(String, default="mcp")  # mcp | composio
+    integration_key: Mapped[str | None] = mapped_column(String, nullable=True)  # canonical service key across providers
+    provider_ref: Mapped[dict] = mapped_column(JSON, default=dict)  # provider-specific reference/metadata (e.g. toolkit, account id)
     created_at: Mapped[datetime] = mapped_column(TS, default=now)
 
 

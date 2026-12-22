@@ -33,6 +33,18 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
 - **A real MCP server end-to-end** through `mcp_search_tools` / `mcp_load_tools` (tests use a fake `tools_cache`);
   MCP over HTTP; every connector registry entry (`verified:false`); the real MCP Registry (only unit-tested against a
   fake server).
+- **Composio against the real service**: unit-tested against a fake HTTP server and fake `AsyncComposio` session; live
+  verification with the owner's key/account covered catalog search (`/api/v3.1/toolkits`), session `search` for Figma
+  tools, schema loading (`/api/v3.1/tools/{slug}`, including object `toolkit` payloads) and execution of
+  `FIGMA_GET_FILE_METADATA` on a real file. Not yet verified live: Connect Link redirect/callback through the real
+  Composio hosted page, connected-account deletion/revocation, rate-limit handling (429/7800), and execution of
+  write/variable tools. The catalog snapshot was generated live (2,591 toolkits, 22 canonical categories, 1.4 MB) and
+  local search/categories were exercised; the snapshot file is a cache (missing → built once from the API, then reused;
+  never rebuilt automatically). Multi-registry merging and the new Registries sheet are covered by unit tests and the
+  mock-API smoke test; real multiple remote registry URLs were not fetched in this environment. The UI smoke test
+  covers the Composio flow only against the mock API. The Figma toolkit
+  (Figma REST API) exposes read/render/design-token/variable/dev-resource tools; it has no generic tool to edit node
+  fills or text, so arbitrary component edits cannot be done through this connector.
 - **Push to a real device** (FCM/Apple): delivery, iOS Safari installed-PWA behavior, and a phone re-registering
   after the per-device toggle fix. The push routes were exercised live against Postgres with a fake push service.
 - **Browser push round-trip / service worker in a real browser**: only the mock-API smoke test and API-level tests.
@@ -67,6 +79,7 @@ community registry servers into the store's categories with a small "decision" m
 ## Known limits / deviations (by design)
 - Dots/Duet are reproduced from **public descriptions**, not the products; `AgentDots` is an original implementation.
 - No OAuth for connectors (tokens/env supplied by the user). The morning brief is only as useful as the apps connected.
+- Composio is optional and requires internet/account; without `COMPOSIO_API_KEY` the provider reports `disabled` and the JSON/MCP flow is unchanged. Composio triggers, workbench, proxy execute and meta tools are intentionally out of scope; the project's own autonomy rules/approvals remain authoritative. Remove revokes the Composio connected account; Turn off/Disconnect is local only.
 - `bash` is approval-gated, **not sandboxed**; inside Docker it runs as an unprivileged user in the back container,
   with access to its workspace volume and network.
 - Embeddings live in pgvector; semantic ranking is an exact filtered scan in PostgreSQL (no ANN index yet — dimensions

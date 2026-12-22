@@ -13,6 +13,8 @@ RUN if [ "$WITH_WHISPER" = "1" ]; then pip install faster-whisper || echo "faste
 ARG WITH_KOKORO=1
 RUN if [ "$WITH_KOKORO" = "1" ]; then pip install kokoro-onnx || echo "kokoro-onnx could not be installed; local voice disabled"; fi
 COPY app ./app
+COPY scripts ./scripts
+COPY data ./data
 # Connector registry (docs/registry.md): downloaded at build time so the list is there even offline. Never fails the build; the server
 # downloads it again on start when it is missing, and the URL can be changed in the app (Connectors → Registry).
 ARG REGISTRY_URL=

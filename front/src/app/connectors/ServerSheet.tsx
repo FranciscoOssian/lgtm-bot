@@ -8,7 +8,7 @@ import { Tile, toolsLabel } from "./model";
 type Policy = "allow" | "ask" | "deny";
 export type ServerActions = { connect: (s: S["McpServerOut"]) => Promise<void>; signin: (s: S["McpServerOut"]) => Promise<void>; disconnect: (s: S["McpServerOut"]) => Promise<void>; remove: (s: S["McpServerOut"]) => Promise<void>; policy: (s: S["McpServerOut"], tool: string, v: Policy | "") => Promise<void> };
 
-const status = (s: S["McpServerOut"]) => (s.status === "connected" ? toolsLabel(s.tools.length) : s.signin === "needed" ? "Needs sign-in" : s.status === "error" ? "Couldn't connect" : "Off");
+const status = (s: S["McpServerOut"]) => (s.status === "connected" ? toolsLabel(s.tools_count || s.tools.length) : s.signin === "needed" ? "Needs sign-in" : s.status === "error" ? "Couldn't connect" : "Off");
 
 /** A connected thing: what it is, whether it works, and the few things you can do to it. */
 export default function ServerSheet({ server, icon, actions, onClose }: { server: S["McpServerOut"] | null; icon?: string; actions: ServerActions; onClose: () => void }) {
@@ -47,7 +47,7 @@ export default function ServerSheet({ server, icon, actions, onClose }: { server
         </details>}
 
         <details className="cx-details"><summary>Details</summary>
-          <div className="small muted">{s.transport === "http" ? "Connects to" : "Runs"}</div><code>{s.transport === "http" ? s.url : [s.command, ...s.args].join(" ")}</code>
+          {s.provider === "composio" ? <><div className="small muted">Connected via</div><code>Composio · {s.integration_key ?? s.name}</code></> : <><div className="small muted">{s.transport === "http" ? "Connects to" : "Runs"}</div><code>{s.transport === "http" ? s.url : [s.command, ...s.args].join(" ")}</code></>}
         </details>
 
         {!sure

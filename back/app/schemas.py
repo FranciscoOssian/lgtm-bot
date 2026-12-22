@@ -414,18 +414,26 @@ class RegistryList(BaseModel):
     items: list[RegistryEntry]
 
 
+class RegistrySourceConfig(BaseModel):
+    url: str
+    source: Literal["ui", "env"] = Field(description="saved in the app, or REGISTRY_URL")
+    state: Literal["ready", "loading", "unavailable", "unset"]
+    detail: str | None = None
+    entries: int
+    updated_at: str | None = Field(None, description="When this list was downloaded (ISO)")
+
+
 class RegistryConfig(BaseModel):
-    url: str | None = Field(None, description="The URL in use")
-    source: Literal["ui", "env"] | None = Field(None, description="Where the URL comes from: saved in the app, or REGISTRY_URL")
+    sources: list[RegistrySourceConfig]
     env_url: str | None = Field(None, description="REGISTRY_URL, if set")
     state: Literal["ready", "loading", "unavailable", "unset"]
     detail: str | None = None
     entries: int
-    updated_at: str | None = Field(None, description="When the list in use was downloaded (ISO)")
+    updated_at: str | None = Field(None, description="When the most recent list was downloaded (ISO)")
 
 
 class RegistryConfigIn(BaseModel):
-    url: str | None = Field(None, max_length=400, description="https URL of a registry file; empty/null = go back to REGISTRY_URL")
+    urls: list[str] | None = Field(None, max_length=20, description="https URLs of registry.json files; empty/null = fall back to REGISTRY_URL")
 
 
 class McpToolInfo(BaseModel):
@@ -439,7 +447,7 @@ class McpServerOut(BaseModel):
     slug: str
     name: str
     description: str
-    transport: Literal["stdio", "http"]
+    transport: Literal["stdio", "http", "composio"]
     command: str | None
     args: list[str]
     url: str | None
@@ -450,8 +458,78 @@ class McpServerOut(BaseModel):
     tools: list[McpToolInfo]
     tool_policy: dict[str, Literal["allow", "ask", "deny"]]
     catalog_id: str | None
+    provider: Literal["mcp", "composio"] = Field("mcp", description="Connection provider: mcp (JSON registry or custom server) or composio")
+    integration_key: str | None = Field(None, description="Canonical service key shared across providers (e.g. notion)")
+    tools_count: int = Field(0, description="Known tool count (for lazy/dynamic providers) or length of tools")
     signin: Literal["none", "signed_in", "needed"] = Field("none", description="none = no sign-in; needed = sign in (again) before connecting")
     signin_client: Literal["dynamic", "manual"] | None = Field(None, description="How this app is registered with the service")
+
+
+class IntegrationProviderOut(BaseModel):
+    id: str
+    name: str
+    configured: bool
+    state: Literal["ready", "disabled", "unavailable", "loading", "unset"]
+    detail: str | None = None
+
+
+class IntegrationOptionOut(BaseModel):
+    provider: str
+    provider_ref: str
+    connection_provider: str
+    name: str
+    auth_kind: str
+    signin: bool
+    official: bool
+    installed: str | None = Field(None, description="Status of the connection for this provider option, if any")
+
+
+class IntegrationItem(BaseModel):
+    integration_key: str
+    name: str
+    tagline: str = ""
+    description: str = ""
+    icon: str | None = None
+    category: str = "other"
+    publisher: str = ""
+    official: bool = False
+    provider: str = Field(description="Catalog provider that supplied the primary option (json, composio...)")
+    provider_ref: str
+    connection_provider: str
+    auth_kind: str
+    signin: bool = False
+    providers: list[IntegrationOptionOut] = []
+    installed: str | None = None
+
+
+class IntegrationSearchOut(BaseModel):
+    items: list[IntegrationItem]
+    providers: list[IntegrationProviderOut]
+    categories: list[RegistryCategory] = []
+
+
+class IntegrationResolveOut(BaseModel):
+    items: list[IntegrationItem]
+
+
+class IntegrationConnectIn(BaseModel):
+    provider: str = Field(max_length=40)
+    provider_ref: str = Field(max_length=200)
+    redirect_uri: str | None = Field(None, max_length=300, description="<this app's origin>/oauth/callback for hosted Connect Links")
+    name: str | None = Field(None, max_length=80)
+    description: str | None = Field(None, max_length=300)
+
+
+class IntegrationConnectOut(BaseModel):
+    status: Literal["connected", "pending", "error"]
+    connection: McpServerOut | None = None
+    redirect_url: str | None = None
+    pending_id: str | None = None
+    error: str | None = None
+
+
+class IntegrationFinishIn(BaseModel):
+    pending_id: str = Field(max_length=200)
 
 
 class OAuthStartIn(BaseModel):

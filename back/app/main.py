@@ -37,10 +37,14 @@ async def _warn_unreadable_keys() -> None:
 
 
 async def _load_registry_url() -> None:
-    """A registry URL saved from the UI wins over REGISTRY_URL."""
+    """Registry URLs saved from the UI win over REGISTRY_URL (legacy single `url` is still read)."""
     try:
         async with SessionLocal() as s:
-            registry.cache.ui_url = (await get_setting(s, "registry")).get("url") or None
+            cfg = await get_setting(s, "registry")
+        urls = cfg.get("urls") if isinstance(cfg.get("urls"), list) else None
+        if urls is None and cfg.get("url"):
+            urls = [cfg["url"]]
+        registry.cache.configure(urls or None)
     except Exception:  # noqa: BLE001
         pass
 

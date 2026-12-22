@@ -10,6 +10,7 @@ Everything in the file is UNTRUSTED third-party text: every field is capped and 
 nothing is connected without the user's click.
 """
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -28,6 +29,7 @@ TTL_FAIL = 120          # after a failure, wait 2 minutes before trying again
 MAX_BYTES = 12_000_000  # refuse anything bigger than this
 MAX_ENTRIES = 5000
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "registry.json"   # /app/registry.json in the container, back/registry.json locally
+CACHE_DIR = Path(os.environ.get("REGISTRY_CACHE_DIR") or (Path(os.environ.get("REGISTRY_FILE") or DEFAULT_FILE).parent / "registry-cache"))
 
 _SLUG = re.compile(r"[^a-z0-9-]+")
 
@@ -120,9 +122,16 @@ def score(e: dict, q: str) -> int:
     return max(s, 1) if s else 0
 
 
+def cache_file_for(url: str) -> Path:
+    """On-disk copy for a registry URL added from the UI (one file per URL, so several can coexist)."""
+    h = hashlib.sha256(url.encode()).hexdigest()[:16]
+    return CACHE_DIR / f"{h}.json"
+
+
 class Registry:
     def __init__(self, file: Path | None = None, transport: httpx.AsyncBaseTransport | None = None):
-        self.file = Path(os.environ.get("REGISTRY_FILE") or file or DEFAULT_FILE)
+        self.file = Path(file or os.environ.get("REGISTRY_FILE") or DEFAULT_FILE)
+        self.source_kind = "env"
         self.env_url = (os.environ.get("REGISTRY_URL") or "").strip() or None
         self.ui_url: str | None = None
         self.items: list[dict] = []
@@ -196,6 +205,7 @@ class Registry:
             self._apply(raw, time.time())
             self._next_try = 0.0
             try:   # keep a copy for restarts without network; a read-only disk is fine
+                self.file.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.file.with_suffix(".tmp")
                 tmp.write_bytes(res.content)
                 tmp.replace(self.file)
@@ -219,4 +229,126 @@ class Registry:
         return items[:limit], len(items)
 
 
-cache = Registry()
+class MultiRegistry:
+    """Several JSON registry sources merged into one catalog (categories/popular/entries)."""
+
+    def __init__(self):
+        self.env_url = (os.environ.get("REGISTRY_URL") or "").strip() or None
+        self.ui_urls: list[str] = []
+        self.sources: list[Registry] = []
+        self.items: list[dict] = []
+        self.by_id: dict[str, dict] = {}
+        self.categories: dict[str, str] = {}
+        self.popular: list[str] = []
+        self.updated_at: float | None = None
+        self.error: str | None = None
+        self._task: asyncio.Task | None = None
+        self.configure(None)
+
+    def configure(self, urls: list[str] | None, source_kind: str = "ui") -> None:
+        """Set the UI-managed URL list; None/empty falls back to REGISTRY_URL."""
+        self.sources = []
+        if urls:
+            self.ui_urls = list(urls)
+            for url in urls:
+                r = Registry(file=cache_file_for(url))
+                r.ui_url = url
+                r.env_url = None
+                r.source_kind = source_kind
+                self.sources.append(r)
+        else:
+            self.ui_urls = []
+            if self.env_url:
+                r = Registry()
+                r.env_url = self.env_url
+                r.ui_url = None
+                r.source_kind = "env"
+                self.sources.append(r)
+        self._rebuild()
+
+    def _rebuild(self) -> None:
+        items: list[dict] = []
+        by_id: dict[str, dict] = {}
+        cats: dict[str, str] = {}
+        popular: list[str] = []
+        for src in self.sources:
+            for e in src.items:
+                if e["id"] in by_id:
+                    continue
+                items.append(e)
+                by_id[e["id"]] = e
+            for k, v in src.categories.items():
+                cats.setdefault(k, v)
+            for p in src.popular:
+                if p in by_id and p not in popular:
+                    popular.append(p)
+        self.items, self.by_id, self.categories, self.popular = items, by_id, cats, popular
+        times = [s.updated_at for s in self.sources if s.updated_at]
+        self.updated_at = max(times) if times else None
+        self.error = next((s.error for s in self.sources if s.error), None)
+
+    @property
+    def url(self) -> str | None:
+        return self.sources[0].url if self.sources else None
+
+    @property
+    def url_from(self) -> str | None:
+        return self.sources[0].url_from if self.sources else None
+
+    @property
+    def state(self) -> str:
+        if self.items:
+            return "ready"
+        if not self.sources:
+            return "unset"
+        if self._task and not self._task.done():
+            return "loading"
+        if all(s.error for s in self.sources):
+            return "unavailable"
+        return "loading"
+
+    def kick(self, force: bool = False) -> None:
+        if not self.sources or (self._task and not self._task.done()):
+            return
+        need = []
+        for s in self.sources:
+            fresh = s.updated_at and time.time() - s.updated_at < TTL_OK
+            if not force and (fresh or time.monotonic() < s._next_try):
+                continue
+            if s.url:
+                need.append(s)
+        if not need:
+            return
+        try:
+            self._task = asyncio.get_running_loop().create_task(self._refresh(need))
+        except RuntimeError:
+            pass
+
+    async def _refresh(self, sources: list[Registry]) -> None:
+        await asyncio.gather(*(s.refresh() for s in sources), return_exceptions=True)
+        self._rebuild()
+
+    def source_configs(self) -> list[dict]:
+        from datetime import datetime, timezone
+        out = []
+        for s in self.sources:
+            out.append({
+                "url": s.url or "",
+                "source": s.source_kind,
+                "state": s.state,
+                "detail": s.error,
+                "entries": len(s.items),
+                "updated_at": datetime.fromtimestamp(s.updated_at, timezone.utc).isoformat() if s.updated_at else None,
+            })
+        return out
+
+    def search(self, q: str = "", category: str | None = None, limit: int = 60) -> tuple[list[dict], int]:
+        items = [e for e in self.items if not category or e["category"] == category]
+        q = q.strip().lower()
+        if len(q) >= 2:
+            hits = sorted(((score(e, q), i, e) for i, e in enumerate(items)), key=lambda h: (-h[0], h[1]))
+            items = [e for s, _, e in hits if s > 0]
+        return items[:limit], len(items)
+
+
+cache = MultiRegistry()

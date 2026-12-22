@@ -8,12 +8,18 @@ import { getVoice } from "@/lib/voice/config";
 
 const VOICE_NAME = { browser: "This browser", whisper: "Whisper on your computer", deepgram: "Deepgram" } as const;
 
-/** Tiny footer: when this front-end bundle was built (NEXT_PUBLIC_BUILD_TIME, set at build time; see next.config.mjs). */
+/** Tiny footer: when this front-end bundle was built (NEXT_PUBLIC_BUILD_TIME, set at build time; see next.config.mjs).
+ *  Formatted after mount: server and browser timezones/locales differ, and a text mismatch here makes React re-render
+ *  the root and drop the theme attribute applied before paint. */
 function BuildStamp() {
   const raw = process.env.NEXT_PUBLIC_BUILD_TIME;
-  if (!raw) return null;
-  const d = new Date(raw);
-  const text = Number.isNaN(d.getTime()) ? raw : `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!raw) return;
+    const d = new Date(raw);
+    setText(Number.isNaN(d.getTime()) ? raw : `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+  }, [raw]);
+  if (!raw || !text) return null;
   return <p className="xset-built" title={raw}>built {text}</p>;
 }
 

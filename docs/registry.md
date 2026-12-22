@@ -1,5 +1,26 @@
 # Connector registry (private)
 
+## Multiple JSON registries (2026-12-21)
+
+The Connectors → Registries sheet manages a **list** of registry JSON URLs. Each source is downloaded, validated and cached in `registry-cache/<hash>.json` (the `REGISTRY_URL` source keeps the legacy `registry.json` copy); entries/categories/popular are merged (first source wins duplicate ids). `GET /api/config/registry` returns `{ sources, env_url, state, entries, updated_at }` and `PUT /api/config/registry` takes `{ "urls": [...] }` (empty/null falls back to `REGISTRY_URL`). The setting is `{"urls": [...]}`; legacy `{"url": ...}` is still read.
+
+## Composio catalog snapshot
+
+The Composio provider does not call the Composio catalog API on every search. Its catalog lives in `composio-registry.json` (`lgtm-bot.composio-registry/v1`; default `back/data/composio-registry.json`, in Docker `/app/data/composio-registry.json`):
+
+- generate/refresh manually with `cd back && python scripts/build_composio_registry.py` (needs `COMPOSIO_API_KEY`; it pages `GET /api/v3.1/toolkits` and maps categories to the canonical set);
+- the runtime uses the file as a cache and **never rebuilds it while it exists**; if it is missing, the backend builds it once on first use and saves it;
+- live API/SDK calls remain only for connected-account status/Connect Link, tool schema loading, tool search and execution.
+
+## Multi-provider integrations (2026-12-21)
+
+The JSON registry remains the **JSON provider** (`provider="json"`): it still supplies the MCP catalog, categories, descriptions and the existing connection flow. It is no longer the only source: `app/integrations/` exposes provider-agnostic `Integration`/`Provider`/`Connection`/`Tool` operations, and `INTEGRATION_PROVIDERS` (default `json,composio`) selects the configured hubs.
+
+- **JSON + MCP:** `registry.cache` + `mcp_client` + `oauth`, unchanged behaviour; `suggest_connector`/`mcp_search_tools` now fan out across providers and group offers by canonical service key.
+- **Composio:** enabled by `COMPOSIO_API_KEY` (server-side env). Catalog search and connected-account status are queried on demand and cached (never loaded at startup); tool search/execution/Connect Links use the official `composio` SDK sessions. Tokens stay at Composio; `mcp_servers.provider_ref` stores only the toolkit/account reference. Meta tools, triggers, workbench and proxy execute are not exposed.
+- **Same service in two providers:** offers are grouped by `integration_key` (normalised name/slug); the user chooses a provider on the card/sheet, and connections remain distinct (`json`/MCP vs `composio`). Connections show their provider in the UI.
+- **Extending:** a new hub is a new adapter implementing `CatalogProvider`/`ConnectionProvider` in `back/app/integrations/` plus an entry in `INTEGRATION_PROVIDERS`; the agent, routes and UI use domain types, not provider names.
+
 lgtm-bot's list of connectors (MCP servers) the user can add is **one JSON file kept outside this repo** (a GitHub gist). The app reads it from a URL:
 - `REGISTRY_URL` in `.env`. `docker compose build` downloads it into the image, so the list is there even offline.
 - On start, the server downloads it again when its copy is missing or older than 6 hours. This also covers running without Docker, where the copy is `back/registry.json`, which git ignores.

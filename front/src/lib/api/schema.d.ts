@@ -67,7 +67,7 @@ export interface paths {
         get: operations["get_registry_config_api_config_registry_get"];
         /**
          * Put Registry Config
-         * @description Use another registry URL without restarting: it is downloaded now and only saved when it is a valid registry file.
+         * @description Save the list of JSON registry URLs (empty/null falls back to REGISTRY_URL). New URLs are downloaded and validated first.
          */
         put: operations["put_registry_config_api_config_registry_put"];
         post?: never;
@@ -315,6 +315,91 @@ export interface paths {
         };
         /** Everything the Home screen needs */
         get: operations["home_api_home_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a connection for a provider-backed integration */
+        post: operations["integration_connect_api_integrations_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/connect/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a hosted connection after the user returns */
+        post: operations["integration_connect_finish_api_integrations_connect_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Configured integration catalog providers */
+        get: operations["integration_providers_api_integrations_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve chat-card references into integration descriptors */
+        get: operations["integration_resolve_api_integrations_resolve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/integrations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search integrations across configured providers */
+        get: operations["integration_search_api_integrations_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1462,6 +1547,154 @@ export interface components {
             /** Ts */
             ts: string;
         };
+        /** IntegrationConnectIn */
+        IntegrationConnectIn: {
+            /** Description */
+            description?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Provider */
+            provider: string;
+            /** Provider Ref */
+            provider_ref: string;
+            /**
+             * Redirect Uri
+             * @description <this app's origin>/oauth/callback for hosted Connect Links
+             */
+            redirect_uri?: string | null;
+        };
+        /** IntegrationConnectOut */
+        IntegrationConnectOut: {
+            connection?: components["schemas"]["McpServerOut"] | null;
+            /** Error */
+            error?: string | null;
+            /** Pending Id */
+            pending_id?: string | null;
+            /** Redirect Url */
+            redirect_url?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "connected" | "pending" | "error";
+        };
+        /** IntegrationFinishIn */
+        IntegrationFinishIn: {
+            /** Pending Id */
+            pending_id: string;
+        };
+        /** IntegrationItem */
+        IntegrationItem: {
+            /** Auth Kind */
+            auth_kind: string;
+            /**
+             * Category
+             * @default other
+             */
+            category?: string;
+            /** Connection Provider */
+            connection_provider: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Icon */
+            icon?: string | null;
+            /** Installed */
+            installed?: string | null;
+            /** Integration Key */
+            integration_key: string;
+            /** Name */
+            name: string;
+            /**
+             * Official
+             * @default false
+             */
+            official?: boolean;
+            /**
+             * Provider
+             * @description Catalog provider that supplied the primary option (json, composio...)
+             */
+            provider: string;
+            /** Provider Ref */
+            provider_ref: string;
+            /**
+             * Providers
+             * @default []
+             */
+            providers?: components["schemas"]["IntegrationOptionOut"][];
+            /**
+             * Publisher
+             * @default
+             */
+            publisher?: string;
+            /**
+             * Signin
+             * @default false
+             */
+            signin?: boolean;
+            /**
+             * Tagline
+             * @default
+             */
+            tagline?: string;
+        };
+        /** IntegrationOptionOut */
+        IntegrationOptionOut: {
+            /** Auth Kind */
+            auth_kind: string;
+            /** Connection Provider */
+            connection_provider: string;
+            /**
+             * Installed
+             * @description Status of the connection for this provider option, if any
+             */
+            installed?: string | null;
+            /** Name */
+            name: string;
+            /** Official */
+            official: boolean;
+            /** Provider */
+            provider: string;
+            /** Provider Ref */
+            provider_ref: string;
+            /** Signin */
+            signin: boolean;
+        };
+        /** IntegrationProviderOut */
+        IntegrationProviderOut: {
+            /** Configured */
+            configured: boolean;
+            /** Detail */
+            detail?: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "disabled" | "unavailable" | "loading" | "unset";
+        };
+        /** IntegrationResolveOut */
+        IntegrationResolveOut: {
+            /** Items */
+            items: components["schemas"]["IntegrationItem"][];
+        };
+        /** IntegrationSearchOut */
+        IntegrationSearchOut: {
+            /**
+             * Categories
+             * @default []
+             */
+            categories?: components["schemas"]["RegistryCategory"][];
+            /** Items */
+            items: components["schemas"]["IntegrationItem"][];
+            /** Providers */
+            providers: components["schemas"]["IntegrationProviderOut"][];
+        };
         /** MainThread */
         MainThread: {
             /** Id */
@@ -1536,10 +1769,22 @@ export interface components {
             env_keys: string[];
             /** Id */
             id: string;
+            /**
+             * Integration Key
+             * @description Canonical service key shared across providers (e.g. notion)
+             */
+            integration_key?: string | null;
             /** Last Error */
             last_error: string | null;
             /** Name */
             name: string;
+            /**
+             * Provider
+             * @description Connection provider: mcp (JSON registry or custom server) or composio
+             * @default mcp
+             * @enum {string}
+             */
+            provider?: "mcp" | "composio";
             /**
              * Signin
              * @description none = no sign-in; needed = sign in (again) before connecting
@@ -1566,10 +1811,16 @@ export interface components {
             /** Tools */
             tools: components["schemas"]["McpToolInfo"][];
             /**
+             * Tools Count
+             * @description Known tool count (for lazy/dynamic providers) or length of tools
+             * @default 0
+             */
+            tools_count?: number;
+            /**
              * Transport
              * @enum {string}
              */
-            transport: "stdio" | "http";
+            transport: "stdio" | "http" | "composio";
             /** Url */
             url: string | null;
         };
@@ -2151,11 +2402,8 @@ export interface components {
              * @description REGISTRY_URL, if set
              */
             env_url?: string | null;
-            /**
-             * Source
-             * @description Where the URL comes from: saved in the app, or REGISTRY_URL
-             */
-            source?: ("ui" | "env") | null;
+            /** Sources */
+            sources: components["schemas"]["RegistrySourceConfig"][];
             /**
              * State
              * @enum {string}
@@ -2163,22 +2411,17 @@ export interface components {
             state: "ready" | "loading" | "unavailable" | "unset";
             /**
              * Updated At
-             * @description When the list in use was downloaded (ISO)
+             * @description When the most recent list was downloaded (ISO)
              */
             updated_at?: string | null;
-            /**
-             * Url
-             * @description The URL in use
-             */
-            url?: string | null;
         };
         /** RegistryConfigIn */
         RegistryConfigIn: {
             /**
-             * Url
-             * @description https URL of a registry file; empty/null = go back to REGISTRY_URL
+             * Urls
+             * @description https URLs of registry.json files; empty/null = fall back to REGISTRY_URL
              */
-            url?: string | null;
+            urls?: string[] | null;
         };
         /** RegistryConnect */
         RegistryConnect: {
@@ -2304,6 +2547,31 @@ export interface components {
             name: string;
             /** Url */
             url?: string | null;
+        };
+        /** RegistrySourceConfig */
+        RegistrySourceConfig: {
+            /** Detail */
+            detail?: string | null;
+            /** Entries */
+            entries: number;
+            /**
+             * Source
+             * @description saved in the app, or REGISTRY_URL
+             * @enum {string}
+             */
+            source: "ui" | "env";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "loading" | "unavailable" | "unset";
+            /**
+             * Updated At
+             * @description When this list was downloaded (ISO)
+             */
+            updated_at?: string | null;
+            /** Url */
+            url: string;
         };
         /** RolesConfig */
         RolesConfig: {
@@ -3731,6 +3999,158 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeOut"];
+                };
+            };
+        };
+    };
+    integration_connect_api_integrations_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationConnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationConnectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    integration_connect_finish_api_integrations_connect_finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationFinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationConnectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    integration_providers_api_integrations_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationProviderOut"][];
+                };
+            };
+        };
+    };
+    integration_resolve_api_integrations_resolve_get: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated provider:ref pairs (provider defaults to json) */
+                refs?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationResolveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    integration_search_api_integrations_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                provider?: string | null;
+                category?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -21,6 +21,7 @@ source_modules =
     app.push
     app.providers
     app.registry
+    app.integrations
     app.security
     app.webpush
     app.websearch

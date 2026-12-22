@@ -11,10 +11,10 @@ import httpx
 from sqlalchemy import func, select
 
 from ..db import SessionLocal
+from ..integrations import service as integrations
 from ..memory import save_memory, search_memory
 from ..models import Conversation, Memory, Message, Task
 from ..schedule import compute_next
-from . import mcp_client
 from .base import Tool, ToolContext, ToolError, obj, truncate
 
 # ---------------------------------------------------------------- filesystem (confined to the workspace)
@@ -443,26 +443,18 @@ def _mcp_search(query: str, server: str | None, servers: dict[str, dict], limit:
     return scored[:limit]
 
 
-def _registry_search(query: str, connected: set[str], limit: int) -> list[dict]:
-    """Not connected: suggest apps whose known tool names or text match the query (so the user can connect one)."""
-    from .. import registry
-    c = registry.cache
-    c.kick()
-    q = query.strip().lower()
-    if len(q) < 2:
-        return []
-    terms = [t for t in re.findall(r"[\w.-]+", q) if len(t) > 2] or [q]
-    scored = []
-    for e in c.items:
-        if e["name"].lower() in connected:
+async def _unconnected_offers(query: str, connected: set[str], limit: int):
+    """Apps in any configured catalog that may match the query, excluding what is already connected."""
+    offers = await integrations.search_integrations(query, limit=max(limit * 4, 12))
+    out, seen = [], set()
+    for o in offers:
+        if o.integration_key in connected or o.integration_key in seen:
             continue
-        hay_tools = " ".join(e.get("tools", [])).lower()
-        hay = f"{e['name']} {e['tagline']} {e['description']}".lower()
-        s = sum((10 if t in hay_tools else 0) + (3 if t in hay else 0) for t in terms)
-        if s:
-            scored.append((s, e))
-    scored.sort(key=lambda x: (-x[0], x[1]["name"]))
-    return [{"id": e["id"], "name": e["name"], "official": e["official"], "tools": e.get("tools", [])[:6]} for _, e in scored[:limit]]
+        seen.add(o.integration_key)
+        out.append(o)
+        if len(out) >= limit:
+            break
+    return out
 
 
 async def mcp_search_tools(a, ctx):
@@ -475,17 +467,30 @@ async def mcp_search_tools(a, ctx):
         raise ToolError(f"unknown server '{server}'. Available: {', '.join(ctx.mcp_servers) or 'none'}")
     limit = max(1, min(int(a.get("limit", 5)), 8))
     hits = _mcp_search(q, server, ctx.mcp_servers, limit)
+    if len(hits) < limit:
+        remote = await integrations.search_remote_tools(ctx, q, server, limit - len(hits))
+        seen = {h[1] for h in hits}
+        for slug, name, desc in remote:
+            full = mcp_full_name(slug, name)
+            if full in seen:
+                continue
+            seen.add(full)
+            hits.append((0.0, full, slug, desc))
     if hits:
-        lines = [f"{name} — {desc}" if desc else name for _s, name, _slug, desc in hits]
+        lines = [f"{name} — {desc}" if desc else name for _s, name, _slug, desc in hits[:limit]]
         return ("Matching tools (names only; call mcp_load_tools with server + tools=[...] to activate the ones you need):\n"
                 + "\n".join(f"- {ln}" for ln in lines))
-    connected = {s["name"].lower() for s in ctx.mcp_servers.values()}
-    apps = _registry_search(q, connected, 3)
+    connected = integrations.connected_integration_keys(ctx.mcp_servers)
+    apps = await _unconnected_offers(q, connected, 3)
     if apps:
+        lines = []
+        for o in apps:
+            tools = (o.raw.get("tools") or [])[:6] if isinstance(o.raw, dict) else []
+            detail = f"tools like: {', '.join(tools)}" if tools else f"via {o.provider}"
+            lines.append(f"- {o.name} ({'official' if o.official else 'community'}; {detail})")
         return ("No connected tool matches. Apps in the connector registry that may have it (the user connects them; "
-                "use suggest_connector(name) to show a connect card):\n"
-                + "\n".join(f"- {e['name']} ({'official' if e['official'] else 'community'}; tools like: {', '.join(e['tools'])})" for e in apps))
-    return "No tool matches. Try different words, or check the connected integrations listed in the system prompt."
+                "use suggest_connector(name) to show a connect card):\n" + "\n".join(lines))
+    return "No tool matches. If you already tried a couple of queries, this integration may not expose that capability — tell the user what is available instead of searching again."
 
 
 async def mcp_load_tools(a, ctx):
@@ -493,25 +498,37 @@ async def mcp_load_tools(a, ctx):
     slug = a["server"]
     if slug not in ctx.mcp_servers:
         raise ToolError(f"unknown server '{slug}'. Available: {', '.join(ctx.mcp_servers) or 'none'}")
-    cache = ctx.mcp_servers[slug]["tools_cache"]
-    known = {t["name"] for t in cache}
+    srv = ctx.mcp_servers[slug]
+    provider = srv.get("provider") or "mcp"
     want = a.get("tools") or []
     if isinstance(want, str):
         want = [want]
-    if want:
+    if provider == "mcp":
+        cache = srv.get("tools_cache") or []
+        known = {t["name"] for t in cache}
         by_name = {t["name"]: t for t in cache}
         by_full = {mcp_full_name(slug, t["name"]): t for t in cache}
-        unknown = [n for n in want if n not in known and n not in by_full]
-        if unknown:
-            raise ToolError(f"unknown tools in {slug}: {', '.join(unknown)}. Use mcp_search_tools to find names.")
-        chosen, seen = [], set()
-        for n in want:  # activation order = the order requested
-            t = by_name.get(n) or by_full.get(n)
-            if t is not None and t["name"] not in seen:
-                seen.add(t["name"])
-                chosen.append(t)
+        if want:
+            unknown = [n for n in want if n not in known and n not in by_full]
+            if unknown:
+                raise ToolError(f"unknown tools in {slug}: {', '.join(unknown)}. Use mcp_search_tools to find names.")
+            chosen, seen = [], set()
+            for n in want:  # activation order = the order requested
+                t = by_name.get(n) or by_full.get(n)
+                if t is not None and t["name"] not in seen:
+                    seen.add(t["name"])
+                    chosen.append(t)
+        else:
+            chosen = list(cache)
+    elif not want:
+        chosen = list(srv.get("tools_cache") or [])
+        if not chosen:
+            raise ToolError(f"specify tools for {slug}; use mcp_search_tools to find names.")
     else:
-        chosen = list(cache)
+        prefix = f"mcp__{slug}__"
+        names = [n[len(prefix):] if isinstance(n, str) and n.startswith(prefix) else n for n in want]
+        defs = await integrations.load_connection_tools(srv, names)
+        chosen = [{"name": d.name, "description": d.description, "schema": d.schema, "readonly": d.readonly, "external_name": d.external_name or d.name} for d in defs]
     room = max(MCP_MAX_ACTIVE - len(ctx.active_tools), 0)
     added, skipped = [], []
     for t in chosen:
@@ -522,6 +539,8 @@ async def mcp_load_tools(a, ctx):
             skipped.append(full)
             continue
         ctx.active_tools[full] = None  # insertion order = activation order (new schemas go at the end of the array)
+        ctx.tool_defs[full] = {"name": t["name"], "description": t.get("description", ""), "schema": t.get("schema") or {"type": "object", "properties": {}},
+                               "readonly": bool(t.get("readonly")), "external_name": t.get("external_name") or t["name"]}
         room -= 1
         added.append(full)
     note = ""
@@ -538,15 +557,12 @@ async def suggest_connector(a, ctx):
     gets a few words back, so the catalog never enters the context."""
     import json
 
-    from .. import registry
     need = str(a.get("need") or "")[:60].strip()
-    items, _ = registry.cache.search(need, None, 3) if len(need) >= 2 else ([], 0)
-    taken = {s["name"].lower() for s in ctx.mcp_servers.values()}
-    items = [e for e in items if e["name"].lower() not in taken]
-    if not items:
+    connected = integrations.connected_integration_keys(getattr(ctx, "mcp_servers", None) or {})
+    cards = await integrations.suggest(need, connected, 3) if len(need) >= 2 else []
+    if not cards:
         return f"No connector for '{need}' in the registry. Say so in one line; the user can add one by URL in Connectors."
-    card = [{"id": e["id"], "name": e["name"], "official": e["official"], "signin": e["connect"]["auth"] == "oauth"} for e in items]
-    return json.dumps({"card": card, "note": "A card with a Connect button is now under your reply. Mention it in one short line, without describing menus. When the user connects, they will tell you; then continue the task."}, ensure_ascii=False)
+    return json.dumps({"card": cards, "note": "A card with a Connect button is now under your reply. Mention it in one short line, without describing menus. When the user connects, they will tell you; then continue the task."}, ensure_ascii=False)
 
 
 BUILTIN: list[Tool] = [
@@ -579,7 +595,7 @@ BUILTIN: list[Tool] = [
 
 
 def mcp_tools_for(ctx: ToolContext) -> list[Tool]:
-    """Dynamic tools for the activated MCP tools only (ctx.active_tools: full names mcp__server__tool).
+    """Dynamic tools for the activated integration tools only (ctx.active_tools: full names mcp__server__tool).
     Order is the activation order, so newly discovered schemas are appended at the end of the tool array (cache-safe)."""
     tools = []
     for full in ctx.active_tools:
@@ -589,14 +605,14 @@ def mcp_tools_for(ctx: ToolContext) -> list[Tool]:
         srv = ctx.mcp_servers.get(slug)
         if not srv:
             continue
-        t = next((x for x in srv["tools_cache"] if x["name"] == name), None)
+        t = integrations.tool_def_for(ctx, slug, name)
         if t is None:
             continue
 
-        async def handler(a, c, _srv=srv, _name=name):
-            return await mcp_client.call_tool(_srv, _name, a, c.tool_timeout * 2, c.output_limit)
+        async def handler(a, c, _slug=slug, _name=name):
+            return await integrations.execute_tool(c, _slug, _name, a)
 
         pol = (srv.get("tool_policy") or {}).get(name)
-        tools.append(Tool(full, f"[{srv['name']}] {t['description']}", t["schema"], handler,
+        tools.append(Tool(full, f"[{srv['name']}] {t.get('description', '')}", t.get("schema") or {"type": "object", "properties": {}}, handler,
                           "read" if t.get("readonly") else "exec", f"mcp:{slug}", pol))
     return tools

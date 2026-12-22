@@ -22,6 +22,10 @@ async def init_db() -> None:
             except Exception as e:  # noqa: BLE001
                 raise RuntimeError("PostgreSQL with the pgvector extension is required. Enable it (CREATE EXTENSION vector) on the database and restart.") from e
         await conn.run_sync(Base.metadata.create_all)
+        # Additive upgrade for existing databases (create_all does not alter tables): provider-agnostic connections.
+        await conn.execute(text("ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS provider VARCHAR DEFAULT 'mcp' NOT NULL"))
+        await conn.execute(text("ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS integration_key VARCHAR"))
+        await conn.execute(text("ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS provider_ref JSON DEFAULT '{}'::json"))
         coltype = (await conn.execute(text(
             "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
             "WHERE a.attrelid = 'memories'::regclass AND a.attname = 'embedding' AND NOT a.attisdropped"

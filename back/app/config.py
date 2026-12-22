@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     history_token_budget: int = 24_000
     tool_timeout_s: int = 60
     tool_output_limit: int = 20_000
+    # integration providers (catalog/connection hubs): comma-separated, default json + composio
+    integration_providers: str = "json,composio"
+    composio_api_key: str = ""
     # web push (VAPID). Empty keys = push disabled; setup.sh generates them.
     vapid_private_key: str = ""
     vapid_public_key: str = ""
