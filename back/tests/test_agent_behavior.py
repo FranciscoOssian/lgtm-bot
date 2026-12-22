@@ -429,6 +429,121 @@ def test_call_model_runs_under_the_limits(monkeypatch):
     assert out.get("stop") is None and out["iterations"] == 1 and out["tokens"] == 2  # 'stop' absent = keep going
 
 
+# ------------------------------------------------------------------ _execute(): limit wrap-up (no DB)
+
+class _Store:
+    def __init__(self):
+        self.msgs = {}
+        self.counter = 0
+        self.conv = SimpleNamespace(id="c1", active_tools={})
+
+
+class _StoreSession:
+    def __init__(self, store):
+        self.store = store
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    def add(self, m):
+        self.store.counter += 1
+        m.id = f"m{self.store.counter}"
+        self.store.msgs[m.id] = m
+
+    async def commit(self):
+        pass
+
+    async def get(self, _cls, _id):
+        return self.store.conv if _id == "c1" else None
+
+    async def execute(self, q):
+        params = q.compile().params
+        mid = params.get("id_1") or next(iter(params.values()), None)
+        store = self.store
+
+        class R:
+            def scalar_one(self):
+                return store.msgs.get(mid) or SimpleNamespace(id=mid, usage={})
+        return R()
+
+
+def _execute_harness(monkeypatch, tmp_path, *, max_iter=1, cancel=False):
+    store = _Store()
+    calls = []
+
+    async def fake_stream(spec, system, messages, tools):
+        calls.append({"messages": messages, "tools": tools})
+        if messages and messages[-1].get("text") == agent.WRAP_UP:
+            yield {"type": "text", "delta": "Partial report"}
+            yield {"type": "usage", "input": 5, "output": 2, "cached": 0}
+            return
+        yield {"type": "tool_call", "id": "c1", "name": "read_file", "args": {"path": "x"}}
+        yield {"type": "usage", "input": 5, "output": 2, "cached": 0}
+
+    async def fake_usage(*a, **k):
+        return {"input": 5, "output": 2, "cached": 0, "cost": 0.0}
+
+    async def fake_event(*a, **k):
+        return None
+
+    monkeypatch.setattr(agent, "SessionLocal", lambda: _StoreSession(store))
+    monkeypatch.setattr(agent, "stream_chat", fake_stream)
+    monkeypatch.setattr(agent, "record_usage", fake_usage)
+    monkeypatch.setattr(agent, "emit_event", fake_event)
+    monkeypatch.setattr(agent, "visible_tools", lambda rc: {"read_file": _tool("read_file")})
+    run = agent.Run("c1", True)
+    if cancel:
+        run.cancel.set()
+    tctx = ToolContext("c1", tmp_path, run.emit)
+    rc = SimpleNamespace(run=run, conv_id="c1", rules={}, model_cfg=SimpleNamespace(label="m"), provider=SimpleNamespace(), spec=None,
+                         system=[{"text": "s", "cache": True}], tctx=tctx, max_iter=max_iter, token_budget=10_000,
+                         deadline=time.time() + 60, task_run_id=None, msg_ids={}, only_tools=None, call=False,
+                         history_budget=0, history=[], conv=None, compacted=0, compact_failed=0)
+    return rc, run, calls, store
+
+
+def test_limit_stop_ends_with_a_written_report(monkeypatch, tmp_path):
+    rc, run, calls, store = _execute_harness(monkeypatch, tmp_path, max_iter=1)
+    asyncio.run(agent._execute(rc, [{"role": "user", "text": "do the long task"}]))
+    assert run.stop_reason == "max_iterations"
+    assert run.final_text == "Partial report"
+    assert len(calls) == 2, "one normal round + one wrap-up call"
+    assert calls[-1]["messages"][-1] == {"role": "user", "text": agent.WRAP_UP}
+    assert len(store.msgs) == 2, "the wrap-up prompt is not saved as a message"
+    assert any(e["type"] == "done" and e["stop_reason"] == "max_iterations" for e in run.events)
+
+
+def test_cancelled_run_makes_no_wrap_up_call(monkeypatch, tmp_path):
+    rc, run, calls, _store = _execute_harness(monkeypatch, tmp_path, max_iter=1, cancel=True)
+    asyncio.run(agent._execute(rc, [{"role": "user", "text": "do the long task"}]))
+    assert run.stop_reason == "cancelled"
+    assert calls == []
+
+
+def test_execute_saves_active_tools_including_mcp_cache_fallback(monkeypatch, tmp_path):
+    rc, _run, _calls, store = _execute_harness(monkeypatch, tmp_path, max_iter=1, cancel=True)
+    definition = {"name": "create_issue", "description": "Create", "schema": {"type": "object", "properties": {}}, "readonly": False}
+    cached = {"name": "list_issues", "description": "List", "schema": {"type": "object", "properties": {}}, "readonly": True}
+    rc.tctx.active_tools["mcp__github__create_issue"] = None
+    rc.tctx.tool_defs["mcp__github__create_issue"] = definition
+    rc.tctx.active_tools["mcp__github__list_issues"] = None
+    rc.tctx.mcp_servers["github"] = {"provider": "mcp", "tools_cache": [cached]}
+    rc.tctx.active_tools["mcp__composio-notion__missing"] = None
+    rc.tctx.mcp_servers["composio-notion"] = {"provider": "composio", "tools_cache": []}
+    asyncio.run(agent._execute(rc, [{"role": "user", "text": "hi"}]))
+    assert store.conv.active_tools == {"mcp__github__create_issue": definition, "mcp__github__list_issues": cached}
+
+
+def test_run_tools_marks_called_mcp_tools_as_used(monkeypatch, tmp_path):
+    h = _Harness(monkeypatch, tmp_path, rules={"connectors_write": "allow"})
+    _visible(monkeypatch, [_tool("mcp__github__create_issue", "exec", "mcp:github")])
+    asyncio.run(h.run_tool("mcp__github__create_issue", {}))
+    assert h.ctx.used_tools == {"mcp__github__create_issue"}
+
+
 # ------------------------------------------------------------------ scheduler <-> runtime hand-off (no top-level cycle)
 
 def test_scheduler_does_not_import_the_agent_at_module_level():

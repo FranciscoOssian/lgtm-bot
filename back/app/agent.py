@@ -330,7 +330,8 @@ def _system_blocks(stable: str, volatile: list[str]) -> list[dict]:
     return [{"text": stable, "cache": True}, {"text": "\n".join(p for p in volatile if p), "cache": False}]
 
 
-async def build_system(s, conv: Conversation, user_text: str, rules: dict, mcp: dict[str, dict], run: Run, tz: str) -> list[dict]:
+async def build_system(s, conv: Conversation, user_text: str, rules: dict, mcp: dict[str, dict], run: Run, tz: str,
+                       active_tools: list[str] | None = None) -> list[dict]:
     try:
         now_local = datetime.now(ZoneInfo(tz))
     except Exception:
@@ -347,7 +348,9 @@ async def build_system(s, conv: Conversation, user_text: str, rules: dict, mcp: 
     if conv.todos:
         volatile.append("<todos>\n" + "\n".join(f"- [{t['status']}] {t['content']}" for t in conv.todos) + "\n</todos>")
     if mcp:
-        active = sorted(getattr(getattr(run, "tctx", None), "active_tools", []) or [])
+        if active_tools is None:
+            active_tools = getattr(getattr(run, "tctx", None), "active_tools", None) or []
+        active = sorted(active_tools)
         lines = []
         for k, v in mcp.items():
             count = v.get("tool_count") or len(v.get("tools_cache") or [])
@@ -536,6 +539,53 @@ async def call_model(state: S, config) -> S:
             "tokens": spent}
 
 
+WRAP_UP = "You reached a run limit. Do not call any tool. In the user's language, say what was done, what is left, and the next step."
+LIMIT_STOPS = ("max_iterations", "timeout", "token_budget")
+
+
+async def _wrap_up(rc: RC, history: list) -> None:
+    """Best effort: after a limit stop, one last model call writes a short report (no tool is executed)."""
+    run = rc.run
+
+    async def _go() -> None:
+        tools = visible_tools(rc)
+        msg = Message(conversation_id=rc.conv_id, role="assistant", model_label=rc.model_cfg.label)
+        async with SessionLocal() as s:
+            s.add(msg)
+            await s.commit()
+        await run.emit({"type": "assistant_start", "message_id": msg.id, "model": rc.model_cfg.label})
+        text, reasoning = "", ""
+        usage = {"input": 0, "output": 0, "cached": 0}
+        t0 = time.time()
+        async for ev in stream_chat(rc.spec, rc.system, history + [{"role": "user", "text": WRAP_UP}], [t.public() for t in tools.values()]):
+            if run.cancel.is_set():
+                break
+            if ev["type"] == "text":
+                text += ev["delta"]
+                await run.emit({"type": "text_delta", "delta": ev["delta"]})
+            elif ev["type"] == "reasoning":
+                reasoning += ev["delta"]
+                await run.emit({"type": "reasoning_delta", "delta": ev["delta"]})
+            elif ev["type"] == "usage":
+                usage = ev
+            # tool_call events are ignored: the wrap-up never runs a tool
+        u = await record_usage(rc.model_cfg, rc.provider, "chat", usage, int((time.time() - t0) * 1000), rc.conv_id, rc.task_run_id)
+        run.usage["input"] += u["input"]
+        run.usage["output"] += u["output"]
+        run.usage["cost"] += u["cost"]
+        run.usage["calls"] += 1
+        await run.emit({"type": "usage", "message_id": msg.id, **u})
+        await _persist_msg(msg.id, text=text, reasoning=reasoning, tool_calls=[], usage=u)
+        await emit_event("conversation", rc.conv_id, "model_call", {"model": rc.model_cfg.label, **u, "tool_calls": []})
+        rc.msg_ids[msg.id] = []
+        run.final_text = text
+
+    try:
+        await asyncio.wait_for(_go(), 120)
+    except Exception as e:  # noqa: BLE001 - best effort; the run still ends with its limit stop
+        log.warning("wrap-up report failed: %s: %s", type(e).__name__, str(e)[:200])
+
+
 async def _race(coro, cancel: asyncio.Event):
     t = asyncio.ensure_future(coro)
     c = asyncio.ensure_future(cancel.wait())
@@ -560,6 +610,8 @@ async def run_tools(state: S, config) -> S:
     tools = visible_tools(rc)
     for call in last["tool_calls"]:
         name, args = call["name"], call["args"]
+        if name.startswith("mcp__"):
+            rc.tctx.used_tools.add(name)
         t0 = time.time()
         tool = tools.get(name)
         result, is_error = "", False
@@ -745,13 +797,19 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
                 raise ValueError(f"the configured execution policy file is invalid: {e}") from e
         _policy.set_active_policy(policy_file)
         tz = tz or "UTC"
-        system = await build_system(s, conv, user_text, rules, mcp, run, tz)
+        active_names = [full for full in (conv.active_tools or {}) if full[len("mcp__"):].partition("__")[0] in mcp]
+        system = await build_system(s, conv, user_text, rules, mcp, run, tz, active_names)
         if call:
             system[-1]["text"] += CALL_PROMPT
         is_draft = conv.kind == "draft"
         history = await load_history(s, conv, st.history_token_budget)
     await emit_event("conversation", conv_id, "routing", {"model": mc.label, **why})
     tctx = ToolContext(conv_id, st.workspace, run.emit, headless, task_run_id, st.tool_output_limit, st.tool_timeout_s, mcp, tz=tz)
+    for full, definition in (conv.active_tools or {}).items():
+        slug = full[len("mcp__"):].partition("__")[0]
+        if slug in mcp:  # connected and enabled
+            tctx.active_tools[full] = None
+            tctx.tool_defs[full] = definition
     tctx.read = _seed_read_hashes(history)
     rc = RC(run, conv_id, rules, mc, prov, spec, system, tctx, max_iter or st.max_iterations, token_budget or st.run_token_budget,
             time.time() + st.run_timeout_s, task_run_id, history_budget=st.history_token_budget, history=history, conv=conv)
@@ -771,14 +829,35 @@ async def _execute(rc: RC, history: list) -> None:
     await emit_event("conversation", rc.conv_id, "run_start", {"run_id": run.id, "headless": run.headless})
     try:
         out = await GRAPH.ainvoke({"history": history, "pending": [], "iterations": 0, "tokens": 0, "stop": None},
-                                  config={"configurable": {"rc": rc}, "recursion_limit": 200})
+                                  config={"configurable": {"rc": rc}, "recursion_limit": rc.max_iter * 2 + 20})
         run.stop_reason = out.get("stop") or "completed"
+        if run.stop_reason in LIMIT_STOPS:
+            await _wrap_up(rc, out["history"])
     except asyncio.CancelledError:
         run.stop_reason = "cancelled"
     except Exception as e:
         run.stop_reason = "error"
         run.error_detail = f"run failed: {type(e).__name__}: {str(e)[:300]}"
         await run.emit({"type": "error", "message": f"run failed: {type(e).__name__}"})
+    finally:
+        try:
+            saved = {}
+            for full in rc.tctx.active_tools:
+                definition = rc.tctx.tool_defs.get(full)
+                if definition is None:
+                    slug, _, name = full[len("mcp__"):].partition("__")
+                    srv = rc.tctx.mcp_servers.get(slug) or {}
+                    if (srv.get("provider") or "mcp") == "mcp":
+                        definition = _integrations.tool_def_for(rc.tctx, slug, name)
+                if definition is not None:
+                    saved[full] = definition
+            async with SessionLocal() as s:
+                conv_row = await s.get(Conversation, rc.conv_id)
+                if conv_row is not None:
+                    conv_row.active_tools = saved
+                    await s.commit()
+        except Exception:  # noqa: BLE001 - best effort; never break the end of the run
+            log.warning("could not save active tools for %s", rc.conv_id, exc_info=True)
     for cid, fut in list(run.approvals.items()):
         PENDING.pop(cid, None)
         if not fut.done():

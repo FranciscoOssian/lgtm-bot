@@ -20,3 +20,4 @@ back/registry.tmp
 .claude/
 back/registry-cache/
 back/data/composio-registry.json
+lgtm-agents-plan

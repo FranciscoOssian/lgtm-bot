@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     workspace_dir: str = "./workspace"
     embedded_worker: bool = True
     # harness defaults (overridable per run / per task)
-    max_iterations: int = 25
-    run_timeout_s: int = 900
+    max_iterations: int = 60
+    run_timeout_s: int = 3600
     run_token_budget: int = 400_000
     history_token_budget: int = 24_000
     tool_timeout_s: int = 60

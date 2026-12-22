@@ -72,6 +72,9 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
 - **Motion quality**: the smoke test only checks that nothing breaks; judge it by using the app.
 - **`back/tests/test_registry.py::test_download_saves_copy_and_failure_keeps_list`** fails in this environment
   (pre-existing env failure; deselected by `scripts/quality.sh`).
+- **Phase 0 limits/tool persistence**: wrap-up reports, `_execute` active-tool saving and `start_run` restoration are
+  covered by unit tests with a fake session/provider. The `conversations.active_tools` `ALTER TABLE` was not run
+  against a real PostgreSQL database here, and the wrap-up report was not exercised with a real model provider.
 
 ## Backlog (ideas, not decided)
 Ideas raised but not decided or scheduled: migrate the remaining legacy-CSS screens/forms to Tailwind + shadcn

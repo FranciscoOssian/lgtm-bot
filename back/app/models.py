@@ -73,6 +73,7 @@ class Conversation(Base):
     summary: Mapped[str] = mapped_column(Text, default="")
     summary_upto_seq: Mapped[int] = mapped_column(BigInteger, default=0)
     todos: Mapped[list] = mapped_column(JSON, default=list)
+    active_tools: Mapped[dict] = mapped_column(JSON, default=dict)
     model_config_id: Mapped[str | None] = mapped_column(String, nullable=True)
     permission_mode: Mapped[str] = mapped_column(String, default="ask")  # plan|ask|accept_edits|auto
     pinned: Mapped[bool] = mapped_column(Boolean, default=False)

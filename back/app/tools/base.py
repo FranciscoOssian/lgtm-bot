@@ -23,6 +23,7 @@ class ToolContext:
     mcp_servers: dict[str, dict] = field(default_factory=dict)  # slug -> snapshot
     active_tools: dict[str, None] = field(default_factory=dict)  # ordered set of mcp__server__tool names the model activated
     tool_defs: dict[str, dict] = field(default_factory=dict)  # full name -> activated tool definition (schema/readonly/external_name)
+    used_tools: set = field(default_factory=set)  # mcp__ names called by the model in this run (never evicted by the cap)
     tz: str = "UTC"
     read: dict[str, str] = field(default_factory=dict)  # resolved path -> sha256 of the content the model has read (read-before-edit)
 

@@ -530,14 +530,20 @@ async def mcp_load_tools(a, ctx):
         defs = await integrations.load_connection_tools(srv, names)
         chosen = [{"name": d.name, "description": d.description, "schema": d.schema, "readonly": d.readonly, "external_name": d.external_name or d.name} for d in defs]
     room = max(MCP_MAX_ACTIVE - len(ctx.active_tools), 0)
+    requested = {mcp_full_name(slug, t["name"]) for t in chosen}
     added, skipped = [], []
     for t in chosen:
         full = mcp_full_name(slug, t["name"])
         if full in ctx.active_tools:
             continue
         if room <= 0:
-            skipped.append(full)
-            continue
+            victim = next((name for name in ctx.active_tools if name not in ctx.used_tools and name not in requested), None)
+            if victim is None:
+                skipped.append(full)
+                continue
+            ctx.active_tools.pop(victim)
+            ctx.tool_defs.pop(victim, None)
+            room += 1
         ctx.active_tools[full] = None  # insertion order = activation order (new schemas go at the end of the array)
         ctx.tool_defs[full] = {"name": t["name"], "description": t.get("description", ""), "schema": t.get("schema") or {"type": "object", "properties": {}},
                                "readonly": bool(t.get("readonly")), "external_name": t.get("external_name") or t["name"]}

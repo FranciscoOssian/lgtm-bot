@@ -79,9 +79,34 @@ def test_load_without_tools_is_capped_and_the_global_cap_holds(tmp_path, monkeyp
     monkeypatch.setattr(builtin, "MCP_MAX_ACTIVE", 4)
     out = asyncio.run(builtin.mcp_load_tools({"server": "github"}, ctx))
     assert len(ctx.active_tools) == 4 and "cap" in out and "not activated" in out
+    oldest = next(iter(ctx.active_tools))
     out = asyncio.run(builtin.mcp_load_tools({"server": "github", "tools": ["search_code"]}, ctx))
-    assert "search_code" not in " ".join(ctx.active_tools.keys()) and "cap" in out and "already active" in out
-    assert len(ctx.active_tools) == 4
+    assert "mcp__github__search_code" in ctx.active_tools and oldest not in ctx.active_tools
+    assert oldest not in ctx.tool_defs, "the evicted tool's definition is dropped too"
+    assert len(ctx.active_tools) == 4 and "activated 1 tool" in out
+
+
+def test_cap_evicts_oldest_unused_and_never_used_or_requested(tmp_path, monkeypatch):
+    ctx = _ctx({"github": GITHUB, "slack": SLACK}, tmp_path)
+    monkeypatch.setattr(builtin, "MCP_MAX_ACTIVE", 2)
+    asyncio.run(builtin.mcp_load_tools({"server": "github", "tools": ["create_issue", "list_issues"]}, ctx))
+    used, unused = list(ctx.active_tools)
+    ctx.used_tools.add(used)
+    out = asyncio.run(builtin.mcp_load_tools({"server": "slack", "tools": ["send_message"]}, ctx))
+    assert list(ctx.active_tools) == [used, "mcp__slack__send_message"]
+    assert unused not in ctx.active_tools and unused not in ctx.tool_defs
+    assert "activated 1 tool" in out
+    # a tool requested in this same call is never evicted
+    ctx2 = _ctx({"github": GITHUB}, tmp_path)
+    asyncio.run(builtin.mcp_load_tools({"server": "github", "tools": ["create_issue", "list_issues"]}, ctx2))
+    out = asyncio.run(builtin.mcp_load_tools({"server": "github", "tools": ["create_issue", "get_issue"]}, ctx2))
+    assert "mcp__github__create_issue" in ctx2.active_tools and "mcp__github__get_issue" in ctx2.active_tools
+    assert "mcp__github__list_issues" not in ctx2.active_tools and "activated 1 tool" in out
+    # nothing eligible to evict: the new tool is skipped
+    ctx.used_tools.update(ctx.active_tools)
+    out = asyncio.run(builtin.mcp_load_tools({"server": "slack", "tools": ["list_channels"]}, ctx))
+    assert "mcp__slack__list_channels" not in ctx.active_tools
+    assert "cap" in out and "not activated" in out and len(ctx.active_tools) == 2
 
 
 def test_new_tools_are_appended_at_the_end_of_the_tool_array(tmp_path):
@@ -129,6 +154,104 @@ def test_system_prompt_describes_per_tool_discovery(tmp_path):
     assert "Connected integrations" in volatile and "mcp_search_tools(query, server='github')" in volatile
     assert "Already active in this run: mcp__github__create_issue" in volatile
     assert f"({len(GITHUB['tools_cache'])} tools)" in volatile
+
+
+def test_system_prompt_lists_persisted_active_tools(tmp_path):
+    from app.agent import build_system
+    conv = SimpleNamespace(kind="chat", summary="", todos=[], id="c1", active_tools={"mcp__github__create_issue": {"name": "create_issue"}})
+    mcp = {"github": {"id": "g", "slug": "github", "name": "GitHub", "description": "GitHub integration", "tools_cache": GITHUB["tools_cache"], "tool_policy": {}}}
+    run = SimpleNamespace(headless=False, emit=lambda e: _noop(), token_budget=0)
+    blocks = asyncio.run(build_system(None, conv, "oi", {}, mcp, run, "UTC", ["mcp__github__create_issue"]))
+    assert "Already active in this run: mcp__github__create_issue" in blocks[1]["text"]
+
+
+def test_start_run_restores_active_tools_only_for_connected_servers(monkeypatch, tmp_path):
+    definition = {"name": "create_issue", "description": "Create", "schema": {"type": "object", "properties": {}}, "readonly": False}
+    row = SimpleNamespace(id="g", slug="github", name="GitHub", description="GitHub integration", provider="mcp", provider_ref={},
+                          integration_key="github", transport="http", command=None, args=[], url="https://x", env_enc=None,
+                          tools_cache=[{"name": "create_issue", "description": "Create", "schema": {"type": "object", "properties": {}}, "readonly": False}],
+                          tool_policy={}, enabled=True, status="connected")
+    conv = SimpleNamespace(id="c1", kind="chat", title="New chat", summary="", summary_upto_seq=0, todos=[],
+                           active_tools={"mcp__github__create_issue": definition, "mcp__gone__secret": {"name": "secret"}},
+                           updated_at=None)
+    captured = {}
+
+    class FakeSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def add(self, _m):
+            pass
+
+        async def commit(self):
+            pass
+
+        async def get(self, _cls, _id):
+            return conv
+
+        async def execute(self, _q):
+            class R:
+                def scalars(self):
+                    class S:
+                        def all(self):
+                            return [row]
+                    return S()
+            return R()
+
+    async def fake_route_model(s, c, text, model_id):
+        return "m1", {}
+
+    async def fake_spec_for(s, mid):
+        return (SimpleNamespace(label="m"), SimpleNamespace(), None)
+
+    async def fake_rules(s):
+        return {}
+
+    async def fake_setting(s, k):
+        return {}
+
+    async def fake_event(*a, **k):
+        return None
+
+    async def fake_build_system(s, c, user_text, rules, mcp, run, tz, active=None):
+        captured["active_names"] = active
+        return [{"text": "s", "cache": True}, {"text": "", "cache": False}]
+
+    async def fake_load_history(s, c, budget):
+        return []
+
+    async def fake_execute(rc, history):
+        captured["rc"] = rc
+
+    monkeypatch.setattr(agent, "SessionLocal", lambda: FakeSession())
+    monkeypatch.setattr(agent, "get_settings", lambda: SimpleNamespace(run_token_budget=1000, history_token_budget=1000, max_iterations=10,
+                                                                       workspace=tmp_path, tool_output_limit=20_000, tool_timeout_s=60, run_timeout_s=60))
+    monkeypatch.setattr(agent, "route_model", fake_route_model)
+    monkeypatch.setattr(agent, "spec_for", fake_spec_for)
+    monkeypatch.setattr(agent, "get_rules", fake_rules)
+    monkeypatch.setattr(agent, "get_setting", fake_setting)
+    monkeypatch.setattr(agent, "emit_event", fake_event)
+    monkeypatch.setattr(agent, "build_system", fake_build_system)
+    monkeypatch.setattr(agent, "load_history", fake_load_history)
+    monkeypatch.setattr(agent, "_execute", fake_execute)
+    agent.MANAGER.runs.clear()
+    agent.MANAGER.by_conv.clear()
+
+    async def go():
+        run = await agent.start_run("c1", "hi")
+        await run.task
+        return run
+
+    asyncio.run(go())
+    rc = captured["rc"]
+    assert list(rc.tctx.active_tools) == ["mcp__github__create_issue"]
+    assert rc.tctx.tool_defs["mcp__github__create_issue"] == definition
+    assert captured["active_names"] == ["mcp__github__create_issue"]
+    visible = agent.visible_tools(rc)
+    assert "mcp__github__create_issue" in visible and "mcp__gone__secret" not in visible
 
 
 def test_registry_fallback_uses_kick_and_caps_results(tmp_path, monkeypatch):
