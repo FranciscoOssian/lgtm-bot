@@ -12,7 +12,7 @@ import { Err, useGet } from "@/lib/ui";
 import ConnectSheet, { Seal, Submit } from "./ConnectSheet";
 import RegistrySheet from "./RegistrySheet";
 import ServerSheet, { ServerActions } from "./ServerSheet";
-import { CAT_ICON, Cand, Entry, emptyLaunch, fromEntry, fromIntegration, providerLabel, toolsLabel } from "./model";
+import { CAT_ICON, Cand, Entry, emptyLaunch, fromEntry, fromIntegration, serverSourceLabel, sourceIcon, sourceLabel, toolsLabel } from "./model";
 
 const customCand = (name = ""): Cand => ({ key: "custom", name, blurb: "", source: "custom", slug: "", launch: { ...emptyLaunch } });
 const has = (q: string, ...xs: (string | null | undefined)[]) => xs.some((x) => x?.toLowerCase().includes(q));
@@ -22,14 +22,18 @@ const SHOW = 120;
 /** Cards, image first: the app's icon carries the most, then two shapes (seal = official, lock = needs a sign-in), then the words. */
 function Cards({ items, onPick }: { items: Cand[]; onPick: (c: Cand) => void }) {
   return (
-    <div className="xcards">{items.map((c, i) => (
-      <motion.button key={c.key} className="xcard" whileTap={{ scale: 0.98 }} onClick={() => onPick(c)} aria-label={`Add ${c.name}`}
-        initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: Math.min(i, 16) * 0.025, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}>
-        <span className="cx-tilewrap"><Tile icon={c.icon} src={c.iconUrl} label={c.name} />{c.entry?.official && <span className="cx-tilebadge"><Seal size={14} /></span>}</span>
-        <span className="plus" aria-hidden><Icon n={c.block ? "lock" : "plus"} size={16} /></span>
-        <span><span className="xt">{c.name}</span><span className="xs clamp">{c.provider === "composio" ? "Composio · " : ""}{c.blurb}</span></span>
-      </motion.button>))}
-    </div>
+    <div className="xcards">{items.map((c, i) => {
+      const origin = sourceLabel(c);
+      return (
+        <motion.button key={c.key} className="xcard" whileTap={{ scale: 0.98 }} onClick={() => onPick(c)} aria-label={`Add ${c.name} from ${origin}`}
+          initial={{ opacity: 0, y: 10, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: Math.min(i, 16) * 0.025, duration: 0.3, ease: [0.16, 1, 0.3, 1] }}>
+          <span className="cx-tilewrap"><Tile icon={c.icon} src={c.iconUrl} label={c.name} />{(c.official ?? c.entry?.official) && <span className="cx-tilebadge"><Seal size={14} /></span>}</span>
+          <span className="plus" aria-hidden><Icon n={c.block ? "lock" : "plus"} size={16} /></span>
+          <span className="cx-body"><span className="xt">{c.name}</span>
+            <span className="cx-src"><Icon n={sourceIcon(c)} size={11} />{origin}</span>
+            <span className="xs clamp">{c.blurb}</span></span>
+        </motion.button>);
+    })}</div>
   );
 }
 
@@ -38,7 +42,6 @@ export default function Connectors() {
   const [q, setQ] = useState(""), [tab, setTab] = useState("popular");
   const [adding, setAdding] = useState<Cand | null>(null), [openId, setOpenId] = useState<string | null>(null), [regOpen, setRegOpen] = useState(false);
   const [reg, setReg] = useState<S["RegistryList"] | null>(null), [retry, setRetry] = useState(0), [loading, setLoading] = useState(true);
-  const [seen, setSeen] = useState<Record<string, Entry>>({});
   const [comp, setComp] = useState<S["IntegrationItem"][]>([]), [compProviders, setCompProviders] = useState<S["IntegrationProviderOut"][]>([]), [compCategories, setCompCategories] = useState<S["RegistryCategory"][]>([]), [compLoading, setCompLoading] = useState(false);
   const query = q.trim().toLowerCase(), searching = query.length >= 2;
   const category = !searching && tab !== "popular" ? tab : undefined;
@@ -51,7 +54,6 @@ export default function Connectors() {
         .then((r) => {
           if (dead) return;
           setReg(r); setLoading(false);
-          setSeen((m) => { const n = { ...m }; [...r.items, ...(r.popular ?? [])].forEach((e) => { n[e.id] = e; }); return n; });
           if (r.state === "loading") setTimeout(() => !dead && setRetry((x) => x + 1), 2500);
         })
         .catch(() => { if (!dead) { setReg({ state: "unavailable", detail: "Couldn't reach the back-end", total: 0, categories: [], popular: [], items: [] }); setLoading(false); } });
@@ -81,7 +83,6 @@ export default function Connectors() {
   });
   const compConfigured = compProviders.some((p) => p.id === "composio" && p.configured);
   const showComp = (searching || !!category) && compConfigured && (compLoading || compCands.length > 0);
-  const iconOf = (s: S["McpServerOut"]) => (s.catalog_id ? seen[s.catalog_id] : undefined);
   const connected = servers.filter((s) => !searching || has(query, s.name, s.description));
   const open = servers.find((s) => s.id === openId) ?? null;
   const catMap = new Map<string, { id: string; label: string; count: number; icon: string }>();
@@ -105,7 +106,7 @@ export default function Connectors() {
     setAdding(null); setQ(""); srv.reload(); setRetry((n) => n + 1);
   };
   const startComposioSignIn = async (s: S["McpServerOut"]) => {
-    const r = await api.post("/api/integrations/connect", { json: { provider: "composio", provider_ref: s.catalog_id ?? s.integration_key ?? "", redirect_uri: callbackUrl(), name: s.name, description: s.description } });
+    const r = await api.post("/api/integrations/connect", { json: { provider: "composio", provider_ref: s.provider_ref ?? s.catalog_id ?? s.integration_key ?? "", redirect_uri: callbackUrl(), name: s.name, description: s.description } });
     if (r.status === "error" || !r.redirect_url) throw new Error(r.error ?? "Couldn't start sign-in");
     queueComposioPending({ pending_id: r.pending_id ?? "", connection_id: r.connection?.id, name: s.name, back: window.location.pathname });
     window.location.assign(r.redirect_url);
@@ -132,10 +133,10 @@ export default function Connectors() {
         <Section title={searching ? "Yours" : "Connected"}>
           <Group>
             <AnimatePresence initial={false}>
-              {connected.map((s) => { const e = iconOf(s); const n = s.tools_count || s.tools.length; return (
+              {connected.map((s) => { const n = s.tools_count || s.tools.length; const icon = s.category ? CAT_ICON[s.category] : s.provider === "composio" ? "cloud" : "plug"; return (
                 <motion.div key={s.id} layout="position" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-                  <Row icon={e ? CAT_ICON[e.category] : s.provider === "composio" ? "cloud" : "plug"} src={e?.icon} mono={s.name} title={s.name} dot={s.status === "connected" ? "ok" : s.status === "error" ? "err" : undefined}
-                    sub={s.status === "connected" ? `${s.provider === "composio" ? "Composio · " : ""}${toolsLabel(n)}` : s.signin === "needed" ? "Needs sign-in" : s.status === "error" ? "Couldn't connect" : "Off"} onClick={() => setOpenId(s.id)} chev />
+                  <Row icon={icon} src={s.icon} mono={s.name} title={s.name} dot={s.status === "connected" ? "ok" : s.status === "error" ? "err" : undefined}
+                    sub={s.status === "connected" ? `${serverSourceLabel(s)} · ${toolsLabel(n)}` : s.signin === "needed" ? "Needs sign-in" : s.status === "error" ? "Couldn't connect" : "Off"} onClick={() => setOpenId(s.id)} chev />
                 </motion.div>); })}
             </AnimatePresence>
           </Group>
@@ -145,7 +146,7 @@ export default function Connectors() {
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={searching ? "s" : "b" + tab} {...fade} className="xsec" style={{ gap: 14 }}>
           {!searching && reg?.state !== "unset" && <Chips label="Browse by category" value={tab} onChange={setTab} options={tabs} />}
-          {status ?? (shown.length > 0 ? <><Cards items={shown} onPick={setAdding} />{more}</>
+          {status ?? (shown.length > 0 ? <><Section title="JSON Registry"><Cards items={shown} onPick={setAdding} /></Section>{more}</>
             : searching ? (showComp ? null : <div className="xempty"><span className="xt">No matches for “{q.trim()}”</span><button className="btn" onClick={() => setAdding(customCand(q.trim()))}>Add it yourself</button></div>)
             : category ? (showComp ? null : <div className="xempty"><span className="xt">No matches in this category</span></div>)
             : <div className="xempty"><Icon n="check" size={26} /><span className="xt">You have all of these</span></div>)}
@@ -159,7 +160,7 @@ export default function Connectors() {
 
       <Group><Row icon="plus" title="Add your own" sub="A command or a URL" onClick={() => setAdding(customCand())} chev /></Group>
       <ConnectSheet cand={adding} taken={taken} onClose={() => setAdding(null)} onSubmit={submit} />
-      <ServerSheet server={open} icon={open && iconOf(open) ? CAT_ICON[iconOf(open)!.category] : open?.provider === "composio" ? "cloud" : undefined} actions={actions} onClose={() => setOpenId(null)} />
+      <ServerSheet server={open} actions={actions} onClose={() => setOpenId(null)} />
       <RegistrySheet open={regOpen} onClose={() => setRegOpen(false)} onChanged={() => setRetry((n) => n + 1)} />
     </div>
   );

@@ -2,7 +2,7 @@
 
 Whole-system spec: `/docs/system-spec.md`. UI rules: `ux-guidelines.md`, `design-system.md`. Contract: `/docs/api-contract.md`.
 
-**Stack:** Next.js 16 (App Router) · React 19 · TypeScript · react-markdown + remark-gfm · Tailwind v4 (utilities + theme, no preflight) + shadcn-style Radix primitives + `motion` + lucide + Geist Sans, over CSS variables (light/dark via `data-theme`, persisted in localStorage, pre-paint script avoids flash). Legacy class CSS in `globals.css` migrates incrementally.
+**Stack:** Next.js 16 (App Router) · React 19 · TypeScript · react-markdown + remark-gfm · Tailwind v4 (utilities + theme, no preflight) + shadcn-style Radix primitives + `motion` + lucide + Geist Sans, over CSS variables (light/dark via `data-theme`, persisted in localStorage, pre-paint script avoids flash). Theme preference is `light | dark | system` (`lib/theme.ts`): System follows `prefers-color-scheme` live and is the default when nothing is stored; Settings → Agent has a Light/Dark/System segmented control and the sidebar button cycles the three. Legacy class CSS in `globals.css` migrates incrementally.
 
 **BFF:** `src/app/api/[...path]/route.ts` proxies `/api/*` to `BACKEND_URL`, adds `X-API-Key` from `BACKEND_API_KEY` (server-side only), streams SSE untouched, forwards `content-disposition`, rejects `.`/`..` segments. The browser never sees the key.
 

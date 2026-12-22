@@ -29,6 +29,19 @@ async function currentSub(): Promise<PushSubscription | null> {
   return (await reg()).pushManager.getSubscription();
 }
 
+/** Stable per-browser-profile id (localStorage is per origin, so a new deployment address starts fresh). */
+function deviceId(): string {
+  const KEY = "push.device.v1";
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch { return ""; }
+}
+
 /** Ask for permission (only from a user gesture) and subscribe this device with the server's VAPID key.
  *  `refresh` (used by the background sync) skips the permission prompt: it only re-registers an existing subscription. */
 export async function enablePush(refresh = false): Promise<void> {
@@ -47,7 +60,7 @@ export async function enablePush(refresh = false): Promise<void> {
   if (!sub) sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(cfg.public_key) as BufferSource });
   const j = sub.toJSON();
   if (!j.endpoint || !j.keys?.p256dh || !j.keys?.auth) throw new Error("The browser returned an incomplete subscription");
-  await api.post("/api/push/subscribe", { json: { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth }, label: deviceLabel(), user_agent: navigator.userAgent.slice(0, 300) } });
+  await api.post("/api/push/subscribe", { json: { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth }, label: deviceLabel(), user_agent: navigator.userAgent.slice(0, 300), origin: window.location.origin, device_id: deviceId() } });
 }
 
 /** Stop notifications on this device: unsubscribe in the browser and delete the subscription on the server. */

@@ -67,7 +67,7 @@ To update: replace `registry.json` in the gist, keeping the file name. The raw U
 }
 ```
 
-Everything in the file is third-party text. The app caps lengths, never renders it as HTML and never connects anything without a click.
+Everything in the file is third-party text. The app caps lengths, never renders it as HTML and never connects anything without a click. `description` may contain Markdown: line breaks are preserved and the connector sheet renders it as Markdown (raw HTML is shown as text); `tagline` is a single line.
 
 ## Sign-in (OAuth)
 

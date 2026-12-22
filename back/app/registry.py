@@ -38,6 +38,15 @@ def _s(v: Any, n: int) -> str:
     return re.sub(r"\s+", " ", str(v)).strip()[:n] if isinstance(v, (str, int, float)) else ""
 
 
+def _markdown(v: Any, n: int) -> str:
+    """Long description: keep line breaks so Markdown (lists, headings, code) can render; collapse spaces inside a line."""
+    if not isinstance(v, (str, int, float)):
+        return ""
+    s = str(v).replace("\r\n", "\n").replace("\r", "\n")
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in s.split("\n")]
+    return "\n".join(lines).strip()[:n]
+
+
 def _url(v: Any) -> str | None:
     v = _s(v, 400)
     return v if v.startswith("https://") else None
@@ -64,7 +73,7 @@ def entry(e: Any, cats: dict[str, str]) -> dict | None:
     links = e.get("links") if isinstance(e.get("links"), dict) else {}
     cat = _s(e.get("category"), 30)
     return {
-        "id": eid, "name": name, "tagline": _s(e.get("tagline"), 140), "description": _s(e.get("description"), 600), "icon": _url(e.get("icon")),
+        "id": eid, "name": name, "tagline": _s(e.get("tagline"), 140), "description": _markdown(e.get("description"), 600), "icon": _url(e.get("icon")),
         "publisher": {"name": _s(pub.get("name"), 80), "url": _url(pub.get("url"))},
         "official": e.get("official") is True, "verified": _s(e.get("verified"), 20) or None,
         "category": cat if cat in cats else "other",

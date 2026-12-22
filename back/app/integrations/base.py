@@ -75,6 +75,11 @@ class IntegrationOffer:
             "auth_kind": self.auth_kind,
             "signin": self.signin,
             "official": self.official,
+            "icon": self.icon,
+            "category": self.category,
+            "tagline": self.tagline,
+            "description": self.description,
+            "publisher": self.publisher,
         }
 
 

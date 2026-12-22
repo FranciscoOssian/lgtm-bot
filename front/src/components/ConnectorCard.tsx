@@ -69,11 +69,11 @@ export default function ConnectorCard({ ids, onConnected }: { ids: string[]; onC
         const entry = opt.provider === "json" ? entries[opt.provider_ref] : undefined;
         const c = entry ? fromEntry(entry, taken) : fromIntegration(item, opt, taken);
         const connected = opt.installed === "connected" || item.installed === "connected" || entry?.installed === "connected" || done === key;
-        const label = opt.provider === "json" ? "" : providerLabel(opt.provider);
+        const label = providerLabel(opt.provider);
         return (
           <motion.div key={key} className="xconn-row" initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.08 + i * 0.06 }}>
-            <span className="cx-tilewrap"><Tile src={item.icon} icon={c.icon} label={item.name} />{entry?.official && <span className="cx-tilebadge"><Seal size={14} /></span>}</span>
-            <span className="xmain"><span className="xt clip">{item.name}</span><span className="xs clip">{label ? `${label} · ` : ""}{item.tagline || item.publisher}</span></span>
+            <span className="cx-tilewrap"><Tile src={entry?.icon ?? opt.icon ?? item.icon} icon={c.icon} label={item.name} />{(entry?.official || opt.official) && <span className="cx-tilebadge"><Seal size={14} /></span>}</span>
+            <span className="xmain"><span className="xt clip">{item.name}</span><span className="xs clip">{label ? `${label} · ` : ""}{c.blurb || item.tagline || item.publisher}</span></span>
             <AnimatePresence mode="popLayout" initial={false}>
               {connected
                 ? <motion.span key="ok" className="xconn-ok" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}><Icon n="check" size={16} /> Connected</motion.span>

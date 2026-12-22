@@ -244,7 +244,10 @@ class Notification(Base):
 
 
 class PushSubscription(Base):
-    """A browser/device Web Push subscription. Keys are public (p256dh/auth) and never returned by the API."""
+    """A browser/device Web Push subscription. Keys are public (p256dh/auth) and never returned by the API.
+    `origin` is the app origin that created it (subscriptions are origin-scoped and stale ones from an old
+    deployment address must not be counted or pushed to); `device_id` is a stable per-browser-profile id so a
+    rotated endpoint replaces the old row; `vapid_key` ties it to the application server key it was made for."""
     __tablename__ = "push_subscriptions"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
@@ -252,6 +255,9 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(String)
     label: Mapped[str] = mapped_column(String, default="")
     user_agent: Mapped[str] = mapped_column(String, default="")
+    origin: Mapped[str] = mapped_column(String, default="")
+    device_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    vapid_key: Mapped[str] = mapped_column(String, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(TS, default=now)
     last_seen_at: Mapped[datetime] = mapped_column(TS, default=now)

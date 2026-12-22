@@ -30,6 +30,13 @@ def test_parse_caps_and_drops_unusable():
         parse({"schema": "something-else", "entries": []})
 
 
+def test_description_keeps_markdown_line_breaks():
+    e = ent("figma", "Figma")
+    e["description"] = "Inspect **Figma** files.\n\n- frames\n- comments"
+    items, _cats, _pop = parse(reg(e))
+    assert items[0]["description"] == "Inspect **Figma** files.\n\n- frames\n- comments"
+
+
 def test_order_and_search(tmp_path):
     f = tmp_path / "registry.json"
     f.write_text(json.dumps(reg(ent("thirdparty", "Drive Sync", official=False), ent("claude-only", "Drive Claude", made_for="claude"), ent("drive", "Google Drive"),

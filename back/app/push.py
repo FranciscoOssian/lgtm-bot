@@ -6,15 +6,54 @@ logged and never breaks the run or the request that created the notification.
 """
 import asyncio
 import logging
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 
 from . import webpush
+from .config import get_settings
 from .db import SessionLocal
 from .models import PushSubscription
 
 log = logging.getLogger("push")
 _running: set[asyncio.Task] = set()  # asyncio only holds weak references to tasks; without this a push can be collected before it is sent
+
+
+def normalize_origin(value: str | None) -> str:
+    """Canonical http(s) origin (scheme://host[:port]) or '' when the value is not an origin."""
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    try:
+        u = urlsplit(raw)
+    except ValueError:
+        return ""
+    if u.scheme not in ("http", "https") or not u.netloc:
+        return ""
+    return f"{u.scheme.lower()}://{u.netloc.lower()}"
+
+
+def allowed_origins() -> set[str]:
+    """Origins this deployment serves (FRONTEND_ORIGINS); subscriptions from any other origin are stale."""
+    return {o for o in (normalize_origin(x) for x in get_settings().origins) if o}
+
+
+def current_vapid_key() -> str:
+    v = webpush.Vapid.from_settings()
+    return v.public_key if v else ""
+
+
+def active_conditions() -> list:
+    """SQL conditions for subscriptions that belong to this app's current origins and VAPID key.
+    Rows without an origin/key (created before those were tracked) are ignored until the device re-registers."""
+    conds = [PushSubscription.active.is_(True), PushSubscription.origin != ""]
+    origins = allowed_origins()
+    if origins:
+        conds.append(PushSubscription.origin.in_(origins))
+    key = current_vapid_key()
+    if key:
+        conds.append(PushSubscription.vapid_key == key)
+    return conds
 
 
 def push_notification(title: str, body: str = "", link: str | None = None, tag: str | None = None) -> None:
@@ -79,7 +118,7 @@ async def notify_devices(payload: dict) -> None:
     """Best-effort push to every active device. Runs in the background; failures are logged, never raised."""
     try:
         async with SessionLocal() as s:
-            rows = (await s.execute(select(PushSubscription).where(PushSubscription.active.is_(True)))).scalars().all()
+            rows = (await s.execute(select(PushSubscription).where(*active_conditions()))).scalars().all()
         if rows:
             res = await send_to_subs([_sub_dict(x) for x in rows], payload)
             if res["failed"] or res["removed"]:

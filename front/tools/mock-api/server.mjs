@@ -7,12 +7,13 @@ const now = () => new Date().toISOString();
 const MAIN = "main-1", CH = "ch-1";
 const DEMO_TOOLS = [{ name: "read_file", description: "Read a file", readonly: true }, { name: "write_file", description: "Write a file", readonly: false }];
 // Connector registry (lgtm-bot.registry/v1, see docs/registry.md), already in the shape the back-end serves.
-const E = (id, name, category, tagline, connect, extra = {}) => ({ id, name, tagline, description: tagline + " Demo entry.", icon: null, publisher: { name: extra.pub ?? name, url: null }, official: extra.official ?? true, verified: "manual", category, tools: extra.tools ?? [],
+const E = (id, name, category, tagline, connect, extra = {}) => ({ id, name, tagline, description: extra.desc ?? (tagline + " Demo entry."), icon: extra.icon ?? null, publisher: { name: extra.pub ?? name, url: null }, official: extra.official ?? true, verified: "manual", category, tools: extra.tools ?? [],
   links: { docs: "https://example.com/docs", support: null, privacy: null }, connect: { transport: "stdio", url: null, url_template: null, auth: "none", oauth_registration: null, headers: [], setup: null, made_for: null, command: "npx", args: ["-y", "@demo/" + id], ...connect }, installed: null });
 const HTTP = (url, more = {}) => ({ transport: "http", command: null, args: [], url, ...more });
 const REGISTRY = [
   E("google-drive", "Google Drive", "files", "Search, read, and upload files", HTTP("https://drivemcp.googleapis.com/mcp/v1", { auth: "oauth", oauth_registration: "client_required", setup: "Needs your own Google OAuth client." }), { pub: "Google", tools: ["search_files", "read_file_content", "create_file", "copy_file", "share_file", "trash_file", "update_file", "get_file_metadata", "list_recent_files", "download_file_content"] }),
-  E("notion", "Notion", "notes", "Search and edit your Notion pages", HTTP("https://mcp.notion.com/mcp", { auth: "oauth" }), { tools: ["notion-search", "notion-fetch"] }),
+  E("notion", "Notion", "notes", "Search and edit your Notion pages", HTTP("https://mcp.notion.com/mcp", { auth: "oauth" }), { tools: ["notion-search", "notion-fetch"], icon: "/icons/icon-192.png" }),
+  E("figma", "Figma", "design", "Inspect design files from the JSON catalog", HTTP("https://mcp.figma.com/mcp", { auth: "oauth" }), { icon: "/icons/icon-192.png", desc: "Inspect **Figma** files, frames and comments from the JSON catalog.\n\n- Frames\n- Comments" }),
   E("github", "GitHub", "dev", "Repos, issues and pull requests", HTTP("https://api.example/mcp", { auth: "api_key", headers: ["Authorization"], setup: "Create a personal access token and enter it as: Bearer <token>." })),
   E("fetch", "Web Fetch", "web", "Read any web page as clean text", { command: "uvx", args: ["mcp-server-fetch"] }, { pub: "Model Context Protocol", tools: ["fetch"] }),
   E("filesystem", "Filesystem", "files", "Read and write files in one folder", { args: ["-y", "@demo/fs", "/path/to/allowed/dir"] }, { pub: "Model Context Protocol" }),
@@ -24,8 +25,8 @@ const REGISTRY = [
 ];
 const CATS = { files: "Files & docs", notes: "Notes & knowledge", design: "Design", tasks: "Tasks & projects", dev: "Developer", web: "Web & search", docs: "Reference docs", other: "Other" };
 const COMPOSIO = [
-  { integration_key: "notion", name: "Notion", tagline: "Search and edit your Notion pages", description: "Pages, databases and search in Notion.", icon: null, category: "notes", publisher: "Notion", official: false, provider: "composio", provider_ref: "notion", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 17 },
-  { integration_key: "figma", name: "Figma", tagline: "Read design files and comments", description: "Inspect Figma files, frames and comments.", icon: null, category: "design", publisher: "Figma", official: false, provider: "composio", provider_ref: "figma", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 12 },
+  { integration_key: "notion", name: "Notion", tagline: "Search and edit your Notion pages", description: "Pages, databases and search in Notion.", icon: "/icons/maskable-512.png", category: "notes", publisher: "Notion", official: false, provider: "composio", provider_ref: "notion", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 17 },
+  { integration_key: "figma", name: "Figma", tagline: "Read design files and comments", description: "Inspect Figma files, frames and comments.", icon: "/icons/maskable-512.png", category: "design", publisher: "Figma", official: false, provider: "composio", provider_ref: "figma", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 12 },
 ];
 const POPULAR = ["google-drive", "notion", "github", "fetch", "deepwiki", "playwright"];
 const state = {
@@ -43,8 +44,8 @@ const state = {
   runs: {}, askRuns: {}, waiters: {}, drafts: {}, callRuns: {}, rules: { files_read: "allow", files_write: "ask", commands: "block", web: "allow", connectors_read: "allow", connectors_write: "ask", schedule: "ask" },
   agent: { name: "Agent", paused: false }, brief: false,
   mcp: [
-    { id: "m0", slug: "time", name: "Time & Timezones", description: "", transport: "stdio", command: "npx", args: ["-y", "@demo/time"], url: null, env_keys: [], enabled: true, status: "connected", last_error: null, tools: DEMO_TOOLS, tool_policy: {}, catalog_id: "time", provider: "mcp", integration_key: "time", tools_count: 2 },
-    { id: "m1", slug: "broken", name: "Broken demo", description: "", transport: "stdio", command: "nope", args: [], url: null, env_keys: [], enabled: false, status: "error", last_error: "spawn nope ENOENT", tools: [], tool_policy: {}, catalog_id: null, provider: "mcp", integration_key: "broken", tools_count: 0 },
+    { id: "m0", slug: "time", name: "Time & Timezones", description: "", transport: "stdio", command: "npx", args: ["-y", "@demo/time"], url: null, env_keys: [], enabled: true, status: "connected", last_error: null, tools: DEMO_TOOLS, tool_policy: {}, catalog_id: "time", provider: "mcp", provider_ref: "time", integration_key: "time", tools_count: 2, icon: null, category: "other" },
+    { id: "m1", slug: "broken", name: "Broken demo", description: "", transport: "stdio", command: "nope", args: [], url: null, env_keys: [], enabled: false, status: "error", last_error: "spawn nope ENOENT", tools: [], tool_policy: {}, catalog_id: null, provider: "mcp", provider_ref: null, integration_key: "broken", tools_count: 0, icon: null, category: null },
   ],
 };
 const json = (res, body, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
@@ -68,12 +69,12 @@ const registryConfigOut = () => {
     updated_at: new Date(Date.now() - 2 * 3600e3).toISOString(),
   };
 };
-const composioInstalled = (ref) => state.mcp.find((x) => x.provider === "composio" && x.catalog_id === ref)?.status ?? null;
-const composioItem = (it) => ({ ...it, installed: composioInstalled(it.provider_ref), providers: [{ provider: "composio", provider_ref: it.provider_ref, connection_provider: "composio", name: it.name, auth_kind: it.auth_kind, signin: true, official: false, installed: composioInstalled(it.provider_ref) }] });
+const composioInstalled = (ref) => state.mcp.find((x) => x.provider === "composio" && x.provider_ref === ref)?.status ?? null;
+const composioItem = (it) => ({ ...it, installed: composioInstalled(it.provider_ref), providers: [{ provider: "composio", provider_ref: it.provider_ref, connection_provider: "composio", name: it.name, auth_kind: it.auth_kind, signin: true, official: false, installed: composioInstalled(it.provider_ref), icon: it.icon, category: it.category, tagline: it.tagline, description: it.description, publisher: it.publisher }] });
 const jsonItem = (e) => { const st = state.mcp.find((x) => (x.provider ?? "mcp") !== "composio" && x.catalog_id === e.id)?.status ?? null;
   return { integration_key: e.id, name: e.name, tagline: e.tagline, description: e.description, icon: e.icon, category: e.category, publisher: e.publisher.name, official: e.official,
     provider: "json", provider_ref: e.id, connection_provider: "mcp", auth_kind: e.connect.auth, signin: e.connect.auth === "oauth", installed: st,
-    providers: [{ provider: "json", provider_ref: e.id, connection_provider: "mcp", name: e.name, auth_kind: e.connect.auth, signin: e.connect.auth === "oauth", official: e.official, installed: st }] }; };
+    providers: [{ provider: "json", provider_ref: e.id, connection_provider: "mcp", name: e.name, auth_kind: e.connect.auth, signin: e.connect.auth === "oauth", official: e.official, installed: st, icon: e.icon, category: e.category, tagline: e.tagline, description: e.description, publisher: e.publisher.name }] }; };
 
 const models0 = [{ id: "mod1", provider_id: "p1", model_id: "demo-chat", label: "Demo chat", tier: "default", context_window: 128000, max_output: 8192, price_in: 0.3, price_out: 1.2, price_cached: 0.03, supports_tools: true, enabled: true, params: {} }];
 state.models = models0; state.providers = [{ id: "p1", name: "Demo", kind: "openai", base_url: "http://demo", key_hint: "…1234", enabled: true }];
@@ -150,8 +151,8 @@ const routes = [
     return { items: [...groups.values()] }; }],
   ["POST", /^\/api\/integrations\/connect$/, async (m, req) => { const b = await readBody(req);
     const it = COMPOSIO.find((x) => x.provider_ref === b.provider_ref) ?? { integration_key: b.provider_ref, name: b.name ?? b.provider_ref, description: b.description ?? "", provider_ref: b.provider_ref, tools_count: 0 };
-    let row = state.mcp.find((x) => x.provider === "composio" && x.catalog_id === b.provider_ref);
-    if (!row) { row = { id: "cp" + Date.now(), slug: "composio-" + b.provider_ref, name: b.name ?? it.name, description: b.description ?? it.description, transport: "composio", command: null, args: [], url: null, env_keys: [], enabled: false, status: "configured", last_error: null, tools: [], tool_policy: {}, catalog_id: b.provider_ref, provider: "composio", integration_key: it.integration_key, tools_count: it.tools_count ?? 0, signin: "needed", signin_client: null }; state.mcp.push(row); }
+    let row = state.mcp.find((x) => x.provider === "composio" && x.provider_ref === b.provider_ref);
+    if (!row) { row = { id: "cp" + Date.now(), slug: "composio-" + b.provider_ref, name: b.name ?? it.name, description: b.description ?? it.description, transport: "composio", command: null, args: [], url: null, env_keys: [], enabled: false, status: "configured", last_error: null, tools: [], tool_policy: {}, catalog_id: null, provider: "composio", provider_ref: b.provider_ref, integration_key: it.integration_key, tools_count: it.tools_count ?? 0, icon: it.icon ?? null, category: it.category ?? null, signin: "needed", signin_client: null }; state.mcp.push(row); }
     const pending_id = "cp-" + Math.random().toString(36).slice(2); (state.composioPending ??= {})[pending_id] = row.id;
     return { status: "pending", connection: row, redirect_url: "/oauth/callback?composio=1", pending_id }; }],
   ["POST", /^\/api\/integrations\/connect\/finish$/, async (m, req) => { const b = await readBody(req), mid = (state.composioPending ?? {})[b.pending_id], row = state.mcp.find((x) => x.id === mid);

@@ -32,13 +32,14 @@ See `.agents/skills/api-contract-sync`. Never edit `schema.d.ts` or the snapshot
 
 
 ## Web Push additions (2026-12-18)
-- `GET /api/push/config` → `PushConfigOut { enabled, public_key, devices }` (`enabled` false when VAPID keys are absent; only the public key is returned).
-- `POST /api/push/subscribe` (`PushSubscribeIn { endpoint, keys{p256dh,auth}, label, user_agent }`) → `PushSubscribeOut`; upserts by endpoint and reactivates it. 409 when push is not configured, 422 for an invalid body.
+- `GET /api/push/config` → `PushConfigOut { enabled, public_key, devices, subscribed }` (`enabled` false when VAPID keys are absent; only the public key is returned; `devices` counts active subscriptions for this app's current origins and VAPID key).
+- `POST /api/push/subscribe` (`PushSubscribeIn { endpoint, keys{p256dh,auth}, label, user_agent, origin, device_id }`) → `PushSubscribeOut`; upserts by endpoint, records the app origin/browser-profile id/VAPID key and reactivates it. It removes stale rows (old deployment origin, old VAPID key, or legacy rows without an origin) and the previous row of the same browser profile when its endpoint rotated. 409 when push is not configured, 422 for an invalid body or an origin outside `FRONTEND_ORIGINS`.
 - `DELETE /api/push/subscribe?endpoint=…` → `Ok`; removes the subscription for that endpoint.
 - `POST /api/push/test` → `PushTestResult { sent, failed, removed, errors }`; 404 when there are no active devices. 404/410 from a push service deactivates that subscription.
 
 ## Multi-provider integrations (2026-12-21)
-- `McpServerOut` gains `provider` (`mcp|composio`), `integration_key`, `tools_count`; `transport` accepts `composio`. Existing `/api/mcp/servers` and `/api/mcp/registry` keep their routes.
+- `McpServerOut` gains `provider` (`mcp|composio`), `integration_key`, `tools_count`, `provider_ref` (JSON registry id or Composio toolkit slug), `icon` and `category`; `catalog_id` is null for Composio rows (reserved for JSON registry entries). `transport` accepts `composio`. Existing `/api/mcp/servers` and `/api/mcp/registry` keep their routes.
+- `IntegrationOptionOut` carries each provider's own visual metadata (`icon`, `category`, `tagline`, `description`, `publisher`) so grouped cards keep the right identity when the same service exists in several providers.
 - `GET /api/integrations/providers` → `IntegrationProviderOut[] { id, name, configured, state, detail }`.
 - `GET /api/integrations/search?q=&provider=&limit=` → `IntegrationSearchOut { items: IntegrationItem[], providers: IntegrationProviderOut[] }`; `items` group provider options under one canonical `integration_key` and carry `installed`.
 - `GET /api/integrations/resolve?refs=provider:ref,...` → `IntegrationResolveOut { items: IntegrationItem[] }` (used by chat connect cards; a ref without a provider defaults to `json`).

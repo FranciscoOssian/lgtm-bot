@@ -341,6 +341,8 @@ class PushSubscribeIn(BaseModel):
     keys: dict[str, str] = Field(description="p256dh and auth keys from PushSubscription.getKey()")
     label: str = Field("", max_length=80, description="Device label shown in Settings")
     user_agent: str = Field("", max_length=300)
+    origin: str = Field(min_length=1, max_length=300, description="App origin that created this subscription (window.location.origin)")
+    device_id: str = Field("", max_length=80, description="Stable id for this browser profile, so a rotated endpoint replaces its old row")
 
 
 class PushSubscribeOut(BaseModel):
@@ -463,6 +465,9 @@ class McpServerOut(BaseModel):
     tools_count: int = Field(0, description="Known tool count (for lazy/dynamic providers) or length of tools")
     signin: Literal["none", "signed_in", "needed"] = Field("none", description="none = no sign-in; needed = sign in (again) before connecting")
     signin_client: Literal["dynamic", "manual"] | None = Field(None, description="How this app is registered with the service")
+    provider_ref: str | None = Field(None, description="Provider's own reference for this connection (JSON registry id or Composio toolkit slug)")
+    icon: str | None = Field(None, description="Icon URL from the catalog/provider, when known")
+    category: str | None = Field(None, description="Catalog category, when known")
 
 
 class IntegrationProviderOut(BaseModel):
@@ -482,6 +487,11 @@ class IntegrationOptionOut(BaseModel):
     signin: bool
     official: bool
     installed: str | None = Field(None, description="Status of the connection for this provider option, if any")
+    icon: str | None = Field(None, description="Icon URL supplied by this provider (may differ from the grouped card icon)")
+    category: str = Field("other", description="Category supplied by this provider")
+    tagline: str = Field("", description="Short line supplied by this provider")
+    description: str = Field("", description="Full description supplied by this provider")
+    publisher: str = Field("", description="Publisher supplied by this provider")
 
 
 class IntegrationItem(BaseModel):

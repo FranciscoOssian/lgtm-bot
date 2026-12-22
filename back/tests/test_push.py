@@ -122,3 +122,77 @@ async def test_push_notification_queues_the_fan_out(monkeypatch):
 async def test_push_notification_is_a_noop_without_an_event_loop():
     from app import push as push_service
     push_service.push_notification("x", "y")  # outside asyncio.run: must not raise
+
+
+def test_push_origin_normalization_and_scope(monkeypatch):
+    from app import push as push_service
+    from app.config import Settings
+
+    assert push_service.normalize_origin("https://App.Example.com/") == "https://app.example.com"
+    assert push_service.normalize_origin("https://example.com:8443/path") == "https://example.com:8443"
+    assert push_service.normalize_origin("ftp://example.com") == ""
+    assert push_service.normalize_origin("not a url") == ""
+    monkeypatch.setattr(push_service, "get_settings", lambda: Settings(frontend_origins="https://new.example.com,https://tail.example.com"))
+    assert push_service.allowed_origins() == {"https://new.example.com", "https://tail.example.com"}
+    # old-deployment origin is not part of the current app's origins
+    assert "https://old.example.com" not in push_service.allowed_origins()
+
+
+@pytest.mark.asyncio
+async def test_push_subscribe_cleans_stale_and_rotated_rows(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app import push as push_service
+    from app.config import Settings
+    from app.routes import push as routes_push
+
+    v = webpush.Vapid(*webpush.generate_keys(), "mailto:a@b.c")
+    monkeypatch.setattr(webpush.Vapid, "from_settings", classmethod(lambda cls: v))
+    monkeypatch.setattr(push_service, "get_settings", lambda: Settings(frontend_origins="https://new.example.com"))
+    ts = datetime.now(timezone.utc)
+
+    def row(endpoint, *, origin, device_id, vapid_key):
+        return SimpleNamespace(id=endpoint.rsplit("/", 1)[-1], endpoint=endpoint, p256dh="k", auth="a", label="Dev", user_agent="ua",
+                               origin=origin, device_id=device_id, vapid_key=vapid_key, active=True, created_at=ts, last_seen_at=ts, last_error=None)
+
+    rows = [
+        row("https://push.example/old-origin", origin="https://old.example.com", device_id="pc-old", vapid_key=v.public_key),
+        row("https://push.example/legacy", origin="", device_id=None, vapid_key=""),
+        row("https://push.example/phone", origin="https://new.example.com", device_id="phone", vapid_key=v.public_key),
+        row("https://push.example/pc-old-endpoint", origin="https://new.example.com", device_id="pc", vapid_key=v.public_key),
+    ]
+
+    class Result:
+        def __init__(self, xs): self.xs = xs
+        def scalars(self): return self
+        def __iter__(self): return iter(self.xs)
+        def all(self): return self.xs
+
+    class Session:
+        def __init__(self, xs): self.xs = xs; self.deleted = []
+        async def execute(self, _stmt): return Result(list(self.xs))
+        def add(self, x):
+            if getattr(x, "id", None) is None: x.id = "pc-new"
+            if getattr(x, "created_at", None) is None: x.created_at = ts
+            self.xs.append(x)
+        async def delete(self, x): self.xs.remove(x); self.deleted.append(x.endpoint)
+        async def commit(self): pass
+
+    s = Session(rows)
+    body = routes_push.PushSubscribeIn(endpoint="https://push.example/pc-new", keys={"p256dh": "k2", "auth": "a2"}, label="PC", user_agent="ua",
+                                       origin="https://new.example.com", device_id="pc")
+    out = await routes_push.push_subscribe(body, s)
+    assert out["id"] == "pc-new"
+    assert sorted(r.endpoint for r in rows) == ["https://push.example/pc-new", "https://push.example/phone"]
+    assert sorted(s.deleted) == ["https://push.example/legacy", "https://push.example/old-origin", "https://push.example/pc-old-endpoint"]
+    new = next(r for r in rows if r.endpoint == "https://push.example/pc-new")
+    assert new.origin == "https://new.example.com" and new.vapid_key == v.public_key and new.device_id == "pc" and new.active
+
+    # an origin outside FRONTEND_ORIGINS is rejected before touching rows
+    bad = routes_push.PushSubscribeIn(endpoint="https://push.example/x", keys={"p256dh": "k", "auth": "a"}, origin="https://evil.example.com")
+    with pytest.raises(HTTPException) as exc:
+        await routes_push.push_subscribe(bad, s)
+    assert exc.value.status_code == 422

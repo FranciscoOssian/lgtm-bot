@@ -26,6 +26,10 @@ async def init_db() -> None:
         await conn.execute(text("ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS provider VARCHAR DEFAULT 'mcp' NOT NULL"))
         await conn.execute(text("ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS integration_key VARCHAR"))
         await conn.execute(text("ALTER TABLE mcp_servers ADD COLUMN IF NOT EXISTS provider_ref JSON DEFAULT '{}'::json"))
+        # Additive upgrade for existing databases: push subscriptions remember the app origin, browser profile and VAPID key.
+        await conn.execute(text("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS origin VARCHAR DEFAULT '' NOT NULL"))
+        await conn.execute(text("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS device_id VARCHAR"))
+        await conn.execute(text("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS vapid_key VARCHAR DEFAULT '' NOT NULL"))
         coltype = (await conn.execute(text(
             "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
             "WHERE a.attrelid = 'memories'::regclass AND a.attname = 'embedding' AND NOT a.attisdropped"

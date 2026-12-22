@@ -36,7 +36,11 @@ export default function PushNotifications() {
     setErr(null); setNote(null); setBusy(true);
     try {
       const r = await sendTestPush();
-      setNote(r.sent > 0 ? `Test sent to ${r.sent} ${r.sent === 1 ? "device" : "devices"}.` : "The test could not be delivered.");
+      const parts: string[] = [];
+      if (r.sent) parts.push(`sent to ${r.sent} ${r.sent === 1 ? "device" : "devices"}`);
+      if (r.removed) parts.push(`${r.removed} stale ${r.removed === 1 ? "subscription" : "subscriptions"} removed`);
+      if (r.failed) parts.push(`${r.failed} failed`);
+      setNote(parts.length ? `Test ${parts.join(" · ")}.` : "The test could not be delivered.");
       await refresh();
     } catch (e) { setErr(msgOf(e)); }
     finally { setBusy(false); }
@@ -59,7 +63,7 @@ export default function PushNotifications() {
       <Group>
         <Row icon="bell" title="Push notifications" sub={sub} right={<Switch checked={on} onChange={toggle} label="Push notifications on this device" disabled={disabled} />} />
         {on && supported && (
-          <Row icon="zap" title="Send a test" sub={busy ? "Sending…" : "Delivers a test notification to this device"} onClick={busy ? undefined : test} chev />
+          <Row icon="zap" title="Send a test" sub={busy ? "Sending…" : "Sends a test notification to every registered device"} onClick={busy ? undefined : test} chev />
         )}
       </Group>
       {state === "unsupported" && <div className="xnote"><Icon n="alert" /><span>On iPhone, push needs the app installed on the Home Screen (iOS 16.4+) and opened from there. On Android and desktop, any Chromium-based browser works.</span></div>}

@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, S } from "@/lib/api";
 import { useAppState } from "@/lib/app-state";
+import { useTheme, type ThemePref } from "@/lib/theme";
 import { Tooltip } from "radix-ui";
 import Icon from "./Icons";
 import NotifySheet from "./NotifySheet";
@@ -20,11 +21,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [bell, setBell] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [theme, setTheme] = useState("light");
+  const { pref, setPref } = useTheme();
   const name = agent?.name || "Agent";
   const [ask, confirmNode] = useConfirm();
 
-  useEffect(() => { setTheme(document.documentElement.dataset.theme ?? "light"); }, []);
   useEffect(() => { setOpen(false); }, [path]);
   useEffect(() => {
     const o = () => setOpen(true), b = () => setBell(true);
@@ -39,7 +39,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const inChat = path === "/chat" || path.startsWith("/c/");
   const active = (h: string) => (h === "/" ? path === "/" : path.startsWith(h));
 
-  const toggleTheme = () => { const t = theme === "dark" ? "light" : "dark"; setTheme(t); document.documentElement.dataset.theme = t; try { localStorage.setItem("theme", t); } catch { /* private mode */ } };
+  const THEME_NEXT: Record<ThemePref, ThemePref> = { light: "dark", dark: "system", system: "light" };
+  const THEME_LABEL: Record<ThemePref, string> = { light: "Light", dark: "Dark", system: "System" };
+  const nextTheme = THEME_NEXT[pref];
+  const themeHint = `Theme: ${THEME_LABEL[pref]}. Switch to ${THEME_LABEL[nextTheme]}`;
   const togglePause = async () => { await api.put("/api/config/agent", { json: { paused: !home?.paused, name: name === "Agent" ? "" : name } }); await Promise.all([reloadHome(), reloadAgent()]); };
   const del = async (c: S["ConversationOut"]) => {
     if (!(await ask({ title: `Delete “${c.title}”?`, body: "The channel and its messages are removed. This can’t be undone.", action: "Delete" }))) return;
@@ -72,7 +75,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <div className="sidefoot">
           <Link href="/settings" className={"navlink grow" + (active("/settings") ? " active" : "")} style={{ minHeight: 40 }}><Icon n="gear" />Settings</Link>
           <button className="iconbtn" title={home?.paused ? "Resume the agent" : "Pause the agent"} aria-label={home?.paused ? "Resume the agent" : "Pause the agent"} aria-pressed={!!home?.paused} onClick={togglePause}><Icon n={home?.paused ? "play" : "pause"} /></button>
-          <button className="iconbtn" title="Switch theme" aria-label="Switch theme" onClick={toggleTheme}><Icon n={theme === "dark" ? "sun" : "moon"} /></button>
+          <button className="iconbtn" title={themeHint} aria-label={themeHint} onClick={() => setPref(nextTheme)}><Icon n={pref === "dark" ? "moon" : pref === "light" ? "sun" : "laptop"} /></button>
         </div>
       </aside>
       {collapsed && <button className="floatbtn" onClick={() => setCollapsed(false)} title="Show sidebar" aria-label="Show sidebar"><Icon n="side" /></button>}

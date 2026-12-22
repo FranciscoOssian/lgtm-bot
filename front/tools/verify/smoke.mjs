@@ -104,9 +104,10 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       // connectors: search -> registry card -> sheet (inside viewport, Esc closes); sign-in entry shows the lock, not Connect; registry source sheet
       await page.goto(BASE + "/connectors", { waitUntil: "networkidle" });
       await page.fill("input[role=searchbox]", "git");
-      await page.waitForSelector("button[aria-label='Add Git Tools']", { timeout: 4000 }).catch(() => fail(`${name}: connectors search shows no result`));
+      await page.waitForSelector("button[aria-label='Add Git Tools from JSON Registry']", { timeout: 4000 }).catch(() => fail(`${name}: connectors search shows no result`));
+      if ((await page.locator(".xsearch button[aria-label='Clear search']").count()) !== 1) fail(`${name}: search field does not have exactly one clear button`);
       await page.screenshot({ path: `${OUT}${name}-connectors-search.png` });
-      await page.click("button[aria-label='Add Git Tools']").catch(() => {});
+      await page.click("button[aria-label='Add Git Tools from JSON Registry']").catch(() => {});
       const dlg = page.locator("[role=dialog]"); await page.waitForTimeout(450);
       if (!(await dlg.isVisible())) fail(`${name}: connect sheet did not open`);
       else {
@@ -116,10 +117,19 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         await page.keyboard.press("Escape"); await page.waitForTimeout(900);
         if (await dlg.count()) fail(`${name}: Escape does not close the sheet`);
       }
-      // provider hub: Composio search on demand -> hosted Connect Link -> callback -> connected with provider details
+      // same name in two sources: both entries are shown with their own origin; the JSON entry's About renders Markdown
       await page.fill("input[role=searchbox]", "figma");
-      await page.waitForSelector("button[aria-label='Add Figma']", { timeout: 5000 }).catch(() => fail(`${name}: Composio search shows no result`));
-      await page.click("button[aria-label='Add Figma']").catch(() => fail(`${name}: Composio card missing`)); await page.waitForTimeout(450);
+      await page.waitForSelector("button[aria-label='Add Figma from JSON Registry']", { timeout: 5000 }).catch(() => fail(`${name}: JSON Figma search shows no result`));
+      await page.waitForSelector("button[aria-label='Add Figma from Composio']", { timeout: 5000 }).catch(() => fail(`${name}: Composio search shows no result`));
+      if (!(await page.locator(".xcard:has-text('Figma') .cx-src:has-text('JSON Registry')").count()) || !(await page.locator(".xcard:has-text('Figma') .cx-src:has-text('Composio')").count())) fail(`${name}: Figma cards do not show their sources`);
+      await page.click("button[aria-label='Add Figma from JSON Registry']").catch(() => fail(`${name}: JSON Figma card missing`)); await page.waitForTimeout(450);
+      await page.click("[role=dialog] details.cx-details summary").catch(() => {});
+      { const about = await page.locator("[role=dialog] .md").innerText().catch(() => ""); if (!/Figma/.test(about) || /\*\*/.test(about)) fail(`${name}: JSON connector About does not render Markdown (${about.slice(0, 60)})`); }
+      if (!(await page.locator("[role=dialog] .md strong").count())) fail(`${name}: JSON connector About has no rendered Markdown emphasis`);
+      await page.screenshot({ path: `${OUT}${name}-connectors-about.png` });
+      await page.keyboard.press("Escape"); await page.waitForTimeout(700);
+      // provider hub: Composio search on demand -> hosted Connect Link -> callback -> connected with provider details
+      await page.click("button[aria-label='Add Figma from Composio']").catch(() => fail(`${name}: Composio card missing`)); await page.waitForTimeout(450);
       if (!(await page.locator("[role=dialog] button[type=submit]:has-text('Sign in with Composio')").count())) fail(`${name}: Composio sheet has no sign-in`);
       await page.screenshot({ path: `${OUT}${name}-connectors-composio.png` });
       await page.click("[role=dialog] button[type=submit]").catch(() => fail(`${name}: Composio sign-in button missing`));
@@ -127,20 +137,25 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.waitForSelector("text=Connected", { timeout: 5000 }).catch(() => fail(`${name}: Composio callback never said Connected`));
       await page.waitForURL("**/connectors", { timeout: 5000 }).catch(() => fail(`${name}: Composio callback did not go back`));
       await page.waitForSelector(".xrow:has-text('Figma')", { timeout: 5000 }).catch(() => fail(`${name}: Composio connector not in list`));
+      { const src = await page.locator(".xrow:has-text('Figma') img").first().getAttribute("src").catch(() => null); if (!src || !/maskable-512/.test(src)) fail(`${name}: connected Composio Figma shows the wrong icon (${src})`); }
       await page.click(".xrow:has-text('Figma') .xhit").catch(() => {}); await page.waitForTimeout(450);
       if (!(await page.locator("[role=dialog] code:has-text('Composio')").count())) fail(`${name}: Composio server sheet has no provider details`);
+      { const src = await page.locator("[role=dialog] img").first().getAttribute("src").catch(() => null); if (!src || !/maskable-512/.test(src)) fail(`${name}: Composio server sheet shows the wrong icon (${src})`); }
+      if (!(await page.locator("[role=dialog] .cx-sub:has-text('Composio')").count())) fail(`${name}: Composio server sheet does not show its origin`);
       await page.keyboard.press("Escape"); await page.waitForTimeout(500);
       await page.click(".xrow:has-text('Figma') .xhit").catch(() => {}); await page.waitForTimeout(450);
       await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Figma')").catch(() => {}); await page.waitForTimeout(450);
+      await page.fill("input[role=searchbox]", "figma");
+      await page.waitForSelector("button[aria-label='Add Figma from JSON Registry']", { timeout: 4000 }).catch(() => fail(`${name}: connecting Composio Figma hid the JSON Figma entry`));
       await page.fill("input[role=searchbox]", ""); await page.waitForTimeout(400);
-      await page.click("button[aria-label='Add Google Drive']").catch(() => fail(`${name}: Google Drive card missing from Popular`)); await page.waitForTimeout(500);
+      await page.click("button[aria-label='Add Google Drive from JSON Registry']").catch(() => fail(`${name}: Google Drive card missing from Popular`)); await page.waitForTimeout(500);
       if (!(await page.locator("[role=dialog] input[type=password]").count())) fail(`${name}: a service that needs your own OAuth client does not ask for it`);
       if (!(await page.locator("[role=dialog] .cx-seal").count())) fail(`${name}: official connector shows no seal`);
       if ((await page.locator("[role=dialog] .cx-chip").count()) > 9) fail(`${name}: tool chips are not collapsed`);
       await page.screenshot({ path: `${OUT}${name}-connectors-official.png` }); await dialogScrolls(page, `${name} official sheet`);
       await page.keyboard.press("Escape"); await page.waitForTimeout(700);
       // sign-in: Notion -> the (fake) service -> /oauth/callback -> back to Connectors, connected
-      await page.click("button[aria-label='Add Notion']").catch(() => fail(`${name}: Notion card missing`)); await page.waitForTimeout(500);
+      await page.click("button[aria-label='Add Notion from JSON Registry']").catch(() => fail(`${name}: Notion card missing`)); await page.waitForTimeout(500);
       await page.click("[role=dialog] button[type=submit]:has-text('Sign in')").catch(() => fail(`${name}: no Sign in button for an OAuth connector`));
       await page.waitForURL("**/oauth/callback**", { timeout: 5000 }).catch(() => fail(`${name}: sign-in never reached the callback page`));
       await page.waitForSelector("text=Connected", { timeout: 5000 }).catch(() => fail(`${name}: callback page never said Connected`));
@@ -152,10 +167,11 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       // in the chat: the agent needs Notion -> card -> sign in -> back in the same chat, which tells the agent to go on
       await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
       await page.fill("textarea", "read my notion pages"); await page.keyboard.press("Enter");
-      await page.waitForSelector(".xconn button[aria-label='Connect Notion']", { timeout: 6000 }).catch(() => fail(`${name}: no connect card in the chat`));
+      await page.waitForSelector(".xconn button[aria-label='Connect Notion with JSON Registry']", { timeout: 6000 }).catch(() => fail(`${name}: no connect card in the chat`));
       if (!(await page.locator(".xconn button[aria-label='Connect Notion with Composio']").count())) fail(`${name}: chat card does not offer the Composio provider`);
+      { const j = await page.locator(".xconn-row:has-text('JSON Registry') img").first().getAttribute("src").catch(() => null); const c = await page.locator(".xconn-row:has-text('Composio') img").first().getAttribute("src").catch(() => null); if (!j || !/icon-192/.test(j) || !c || !/maskable-512/.test(c)) fail(`${name}: chat card does not keep each provider's own icon (${j} / ${c})`); }
       await page.screenshot({ path: `${OUT}${name}-chat-connect-card.png` });
-      await page.click(".xconn button[aria-label='Connect Notion']").catch(() => {}); await page.waitForTimeout(500);
+      await page.click(".xconn button[aria-label='Connect Notion with JSON Registry']").catch(() => {}); await page.waitForTimeout(500);
       await page.click("[role=dialog] button[type=submit]:has-text('Sign in')").catch(() => fail(`${name}: card sheet has no Sign in`));
       await page.waitForURL("**/c/ch-1", { timeout: 8000 }).catch(() => fail(`${name}: sign-in from the chat did not come back to the chat`));
       await page.waitForSelector(".umsg:has-text('Connected Notion'), .pre:has-text('Connected Notion')", { timeout: 6000 }).catch(() => fail(`${name}: chat did not tell the agent the app is connected`));
@@ -169,7 +185,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.screenshot({ path: `${OUT}${name}-connectors-registry.png` }); await dialogScrolls(page, `${name} registry sheet`);
       await page.keyboard.press("Escape"); await page.waitForTimeout(700);
       await page.fill("input[role=searchbox]", "");
-      await page.click("button[aria-label='Add Web Fetch']"); await page.waitForTimeout(450);
+      await page.click("button[aria-label='Add Web Fetch from JSON Registry']"); await page.waitForTimeout(450);
       await page.click("[role=dialog] button[type=submit]");
       await page.waitForSelector(".xrow:has-text('Web Fetch')", { timeout: 5000 }).catch(() => fail(`${name}: connected app never appeared in the list`));
       await page.click(".xrow:has-text('Web Fetch') .xhit").catch(() => {}); await page.waitForTimeout(450);
@@ -327,6 +343,18 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       // push settings: the toggle is present and reflects the server config (headless Chrome is not subscribed by default)
       await page.goto(BASE + "/settings/agent", { waitUntil: "networkidle" }); await page.waitForTimeout(300);
       if (!(await page.locator(".xrow:has-text('Push notifications') .xswitch").count())) fail(`${name}: push notifications toggle missing in Settings`);
+      // theme: Light / Dark / System; System follows the device and is the default
+      const themeSel = "[aria-label=Theme] button";
+      { const opts = (await page.locator(themeSel).allInnerTexts()).map((t) => t.trim()); if (opts.join(",") !== "Light,Dark,System") fail(`${name}: theme options are ${opts.join(",")}`); }
+      { const t = await page.evaluate(() => ({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem("theme") })); if (t.theme !== scheme || t.stored === "light" || t.stored === "dark") fail(`${name}: default theme is not System/${scheme} (${JSON.stringify(t)})`); }
+      await page.click(`${themeSel}:has-text('Dark')`); await page.waitForTimeout(150);
+      { const t = await page.evaluate(() => ({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem("theme") })); if (t.theme !== "dark" || t.stored !== "dark") fail(`${name}: Dark theme was not saved (${JSON.stringify(t)})`); }
+      await page.click(`${themeSel}:has-text('System')`); await page.waitForTimeout(150);
+      { const t = await page.evaluate(() => ({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem("theme") })); if (t.theme !== scheme || t.stored !== "system") fail(`${name}: System theme does not follow the device (${JSON.stringify(t)})`); }
+      // while System is selected, a device appearance change applies live
+      await page.emulateMedia({ colorScheme: scheme === "light" ? "dark" : "light" }); await page.waitForTimeout(150);
+      { const t = await page.evaluate(() => document.documentElement.dataset.theme); if (t !== (scheme === "light" ? "dark" : "light")) fail(`${name}: System theme did not follow a live device change (${t})`); }
+      await page.emulateMedia({ colorScheme: scheme }); await page.waitForTimeout(100);
     }
     await ctx.close();
   }

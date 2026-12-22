@@ -102,8 +102,36 @@ def test_multi_provider_search_groups_duplicates_and_suggest_excludes_connected(
     assert item.connection_provider == "mcp" and item.auth_kind == "oauth"
     assert {p["provider"] for p in cards[0]["providers"]} == {"json", "composio"}
     assert cards[0]["providers"][0]["provider"] == "json"     # deterministic provider order (json first)
+    # each provider option keeps its own visual metadata (icon/category/publisher), not the grouped card's first offer
+    assert cards[0]["providers"][0]["icon"] is None and cards[0]["providers"][0]["publisher"] == "Notion"
+    assert cards[0]["providers"][1]["category"] == "other" and cards[0]["providers"][1]["auth_kind"] == "composio_link"
     # connected integrations are not suggested again
     assert asyncio.run(service.suggest("notion", {"notion"}, 3)) == []
+
+
+def test_mcp_out_keeps_provider_identity_separate(monkeypatch):
+    """A Composio connection keeps its toolkit/icon/category in provider_ref and never claims the JSON catalog_id."""
+    from app.routes.data import mcp_out
+
+    fake = _fake_registry([{**_entry("figma", "Figma", cat="design"), "icon": "https://json.example/figma.png"}])
+    monkeypatch.setattr(registry, "cache", fake)
+    composio_row = SimpleNamespace(
+        id="c1", slug="composio-figma", name="Figma", description="", transport="composio", command=None, args=[], url=None,
+        env_enc=None, enabled=True, status="connected", last_error=None, tools_cache=[], tool_policy={},
+        catalog_id="figma", provider="composio", integration_key="figma",
+        provider_ref={"toolkit": "figma", "icon": "https://composio.example/figma.png", "category": "design", "tools_count": 12},
+    )
+    out = mcp_out(composio_row)
+    assert out["catalog_id"] is None and out["provider_ref"] == "figma"
+    assert out["icon"] == "https://composio.example/figma.png" and out["category"] == "design"
+    json_row = SimpleNamespace(
+        id="j1", slug="figma", name="Figma", description="", transport="http", command=None, args=[], url="https://mcp.figma.com/mcp",
+        env_enc=None, enabled=True, status="connected", last_error=None, tools_cache=[], tool_policy={},
+        catalog_id="figma", provider="mcp", integration_key="figma", provider_ref={},
+    )
+    out = mcp_out(json_row, {"signed_in": True, "client": "dynamic"})
+    assert out["catalog_id"] == "figma" and out["provider_ref"] == "figma"
+    assert out["icon"] == "https://json.example/figma.png" and out["category"] == "design"
 
 
 def test_snapshot_is_provider_neutral_and_filters_denied_tools():

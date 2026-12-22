@@ -5,10 +5,11 @@ export type Entry = S["RegistryEntry"];
 export type Launch = { transport: "stdio" | "http"; command: string; args: string[]; url: string; env: string[] };
 /** One thing that can be connected: an entry of the registry, or typed by hand. */
 export type Cand = {
-  key: string; name: string; blurb: string; icon?: string; iconUrl?: string | null; category?: string; source: "registry" | "custom";
+  key: string; name: string; blurb: string; description?: string; icon?: string; iconUrl?: string | null; category?: string; source: "registry" | "custom";
   entry?: Entry; launch: Launch; slug: string; catalogId?: string;
   /** Provider domain: MCP connections (JSON registry/custom) or a hub like Composio. */
   provider?: "mcp" | "composio"; providerRef?: string; connectionProvider?: string; authKind?: string;
+  official?: boolean; publisher?: string;
   /** Why this one can't be connected yet (shown instead of the Connect button). */
   block?: string;
   /** Entries without a fixed URL: the user pastes theirs, which must match this regex. */
@@ -45,7 +46,8 @@ export function fromEntry(e: Entry, taken: Set<string>): Cand {
   const args = [...(c.args ?? [])];
   const arg = ARG[e.id] && args.length ? { ...ARG[e.id] } : undefined;
   return {
-    key: "r:" + e.id, name: e.name, blurb: e.tagline || e.description, iconUrl: e.icon, icon: CAT_ICON[e.category], category: e.category, source: "registry", entry: e,
+    key: "r:" + e.id, name: e.name, blurb: e.tagline || e.description, description: e.description, iconUrl: e.icon, icon: CAT_ICON[e.category], category: e.category,
+    source: "registry", entry: e, official: e.official, publisher: e.publisher.name,
     slug: slugify(e.id, taken), catalogId: e.id, block: blockOf(e), ownUrl: http && !c.url ? c.url_template ?? undefined : undefined, arg,
     provider: "mcp", providerRef: e.id, connectionProvider: "mcp", authKind: c.auth,
     launch: { transport: http ? "http" : "stdio", command: c.command ?? "", args, url: c.url ?? "", env: c.headers ?? [] },
@@ -55,17 +57,24 @@ export function fromEntry(e: Entry, taken: Set<string>): Cand {
 /** A provider offering (Composio toolkit, etc.) as a connectable candidate. MCP entries keep using fromEntry. */
 export function fromIntegration(item: S["IntegrationItem"], option: S["IntegrationOptionOut"], taken: Set<string>): Cand {
   const provider = option.connection_provider === "composio" ? "composio" : "mcp";
-  const category = item.category ?? "other";
+  const category = option.category || item.category || "other";
+  const blurb = option.tagline || item.tagline || option.description || item.description || "";
   return {
     key: `i:${option.provider}:${option.provider_ref}`, name: option.name || item.name,
-    blurb: item.tagline || item.description || "", iconUrl: item.icon, icon: CAT_ICON[category] ?? "plug", category,
+    blurb, description: option.description || item.description || "", iconUrl: option.icon ?? item.icon, icon: CAT_ICON[category] ?? "plug", category,
     source: "registry", launch: { ...emptyLaunch }, slug: slugify(option.provider_ref || item.integration_key, taken),
     catalogId: option.provider === "json" ? option.provider_ref : undefined,
     provider, providerRef: option.provider_ref, connectionProvider: option.connection_provider, authKind: option.auth_kind,
+    official: option.official ?? item.official, publisher: option.publisher || item.publisher,
   };
 }
 
-export const providerLabel = (p?: string) => (p === "composio" ? "Composio" : p === "json" ? "JSON Registry" : p === "mcp" ? "MCP" : "");
+/** Real origin of a catalog record (never assume the JSON registry is the official one). */
+export const providerLabel = (p?: string) => (p === "composio" ? "Composio" : p === "json" || p === "mcp" ? "JSON Registry" : "");
+export const sourceLabel = (c: Cand) => (c.source === "custom" ? "Custom" : providerLabel(c.provider));
+export const sourceIcon = (c: Cand) => (c.source === "custom" ? "plug" : c.provider === "composio" ? "cloud" : "layers");
+export const serverSourceLabel = (s: { provider?: string | null; catalog_id?: string | null }) =>
+  s.provider === "composio" ? "Composio" : s.catalog_id ? "JSON Registry" : "Custom";
 
 export function Tile({ name, icon, src, lg }: { name: string; icon?: string; src?: string | null; lg?: boolean }) {
   return <UITile label={name} icon={icon} src={src} size={lg ? 56 : 40} />;

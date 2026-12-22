@@ -79,6 +79,9 @@
 
 .xsearch{position:relative}
 .xsearch input{background:var(--card);border:0;border-radius:var(--r-md);padding:0 44px;min-height:48px;font-size:16px}
+/* the app draws its own clear button; hide the browser's native search cancel icon */
+.xsearch input::-webkit-search-cancel-button,.xsearch input::-webkit-search-decoration{-webkit-appearance:none;appearance:none;display:none}
+.xsearch input::-ms-clear{display:none;width:0;height:0}
 .xsearch input:focus-visible{box-shadow:0 0 0 2px var(--accent)}
 .xsearch>.ic{position:absolute;left:15px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
 .xsearch .iconbtn{position:absolute;right:2px;top:50%;transform:translateY(-50%)}
@@ -89,6 +92,10 @@
 .xcard:active{transform:scale(.98)}
 .xcard .plus{position:absolute;top:12px;right:12px;width:30px;height:30px;border-radius:50%;background:var(--panel);display:grid;place-items:center;color:var(--muted)}
 .xcard .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.xcard .cx-body{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;width:100%}
+.cx-src{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;font-size:11.5px;line-height:1.5;padding:1px 8px;border-radius:999px;background:var(--panel);color:var(--muted);white-space:nowrap;max-width:100%}
+.cx-about .md{font-size:14px;color:var(--text)}
+.cx-about{margin-bottom:10px}
 @media (hover:hover){.xcard:hover{background:var(--panel2)}.xcard:hover .plus{background:var(--accent2);color:var(--on-ink)}}
 
 .xempty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:44px 20px;color:var(--muted)}

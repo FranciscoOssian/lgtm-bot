@@ -1139,9 +1139,33 @@
             "title": "Auth Kind",
             "type": "string"
           },
+          "category": {
+            "default": "other",
+            "description": "Category supplied by this provider",
+            "title": "Category",
+            "type": "string"
+          },
           "connection_provider": {
             "title": "Connection Provider",
             "type": "string"
+          },
+          "description": {
+            "default": "",
+            "description": "Full description supplied by this provider",
+            "title": "Description",
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Icon URL supplied by this provider (may differ from the grouped card icon)",
+            "title": "Icon"
           },
           "installed": {
             "anyOf": [
@@ -1171,9 +1195,21 @@
             "title": "Provider Ref",
             "type": "string"
           },
+          "publisher": {
+            "default": "",
+            "description": "Publisher supplied by this provider",
+            "title": "Publisher",
+            "type": "string"
+          },
           "signin": {
             "title": "Signin",
             "type": "boolean"
+          },
+          "tagline": {
+            "default": "",
+            "description": "Short line supplied by this provider",
+            "title": "Tagline",
+            "type": "string"
           }
         },
         "required": [
@@ -1462,6 +1498,18 @@
             ],
             "title": "Catalog Id"
           },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Catalog category, when known",
+            "title": "Category"
+          },
           "command": {
             "anyOf": [
               {
@@ -1488,6 +1536,18 @@
             },
             "title": "Env Keys",
             "type": "array"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Icon URL from the catalog/provider, when known",
+            "title": "Icon"
           },
           "id": {
             "title": "Id",
@@ -1529,6 +1589,18 @@
             ],
             "title": "Provider",
             "type": "string"
+          },
+          "provider_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Provider's own reference for this connection (JSON registry id or Composio toolkit slug)",
+            "title": "Provider Ref"
           },
           "signin": {
             "default": "none",
@@ -2545,6 +2617,13 @@
       },
       "PushSubscribeIn": {
         "properties": {
+          "device_id": {
+            "default": "",
+            "description": "Stable id for this browser profile, so a rotated endpoint replaces its old row",
+            "maxLength": 80,
+            "title": "Device Id",
+            "type": "string"
+          },
           "endpoint": {
             "maxLength": 2000,
             "title": "Endpoint",
@@ -2565,6 +2644,13 @@
             "title": "Label",
             "type": "string"
           },
+          "origin": {
+            "description": "App origin that created this subscription (window.location.origin)",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Origin",
+            "type": "string"
+          },
           "user_agent": {
             "default": "",
             "maxLength": 300,
@@ -2574,7 +2660,8 @@
         },
         "required": [
           "endpoint",
-          "keys"
+          "keys",
+          "origin"
         ],
         "title": "PushSubscribeIn",
         "type": "object"

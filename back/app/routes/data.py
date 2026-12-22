@@ -280,16 +280,26 @@ def mcp_out(m: McpServer, sign: dict | None = None) -> dict:
     provider = getattr(m, "provider", None) or "mcp"
     ref = getattr(m, "provider_ref", None) if isinstance(getattr(m, "provider_ref", None), dict) else {}
     tools_count = int(ref.get("tools_count") or len(m.tools_cache or []) or 0)
+    catalog_id = m.catalog_id
     if provider == "composio":
         signin, signin_client = ("signed_in" if m.status == "connected" else "needed"), None
+        # Composio rows keep their toolkit in provider_ref; catalog_id is reserved for JSON registry entries so a
+        # Composio Figma can never be mistaken for (or hide) the JSON registry's Figma.
+        provider_ref = str(ref.get("toolkit") or "") or None
+        icon, category = ref.get("icon") or None, ref.get("category") or None
+        catalog_id = None
     else:
         signin = "none" if not sign else "signed_in" if sign["signed_in"] else "needed"
         signin_client = (sign or {}).get("client")
+        provider_ref = m.catalog_id
+        entry = registry.cache.by_id.get(m.catalog_id) if m.catalog_id else None
+        icon = (entry or {}).get("icon")
+        category = (entry or {}).get("category")
     return {"id": m.id, "slug": m.slug, "name": m.name, "description": m.description, "transport": m.transport, "command": m.command, "args": m.args, "url": m.url,
             "env_keys": list(decrypt_json(m.env_enc).keys()), "enabled": m.enabled, "status": m.status, "last_error": m.last_error,
-            "tools": [{"name": t["name"], "description": t["description"], "readonly": t.get("readonly", False)} for t in m.tools_cache], "tool_policy": m.tool_policy, "catalog_id": m.catalog_id,
+            "tools": [{"name": t["name"], "description": t["description"], "readonly": t.get("readonly", False)} for t in m.tools_cache], "tool_policy": m.tool_policy, "catalog_id": catalog_id,
             "provider": provider, "integration_key": getattr(m, "integration_key", None), "tools_count": tools_count,
-            "signin": signin, "signin_client": signin_client}
+            "signin": signin, "signin_client": signin_client, "provider_ref": provider_ref, "icon": icon, "category": category}
 
 
 async def mcp_outs(ms: list[McpServer]) -> list[dict]:
@@ -308,7 +318,8 @@ async def mcp_registry(q: str = Query("", max_length=60), category: str | None =
     """Browse or search the connector registry (docs/registry.md). UNTRUSTED text: nothing here is connected without a click."""
     c = registry.cache
     c.kick()
-    installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars() if m.catalog_id}
+    installed = {m.catalog_id: m.status for m in (await s.execute(select(McpServer))).scalars()
+                 if m.catalog_id and (getattr(m, "provider", None) or "mcp") != "composio"}
     mark = lambda e: {**e, "installed": installed.get(e["id"])}  # noqa: E731
     if ids:
         items = [c.by_id[i] for i in ids.split(",")[:10] if i in c.by_id]
@@ -543,7 +554,7 @@ async def integration_connect(b: IntegrationConnectIn, s: AsyncSession = Depends
             slug, i = f"{base}-{i}", i + 1
         meta = offer.raw.get("meta") if isinstance(offer.raw.get("meta"), dict) else {}
         m = McpServer(slug=slug, name=(b.name or offer.name)[:80], description=(b.description or offer.description)[:300], transport="composio",
-                      provider="composio", integration_key=offer.integration_key, catalog_id=offer.provider_ref,
+                      provider="composio", integration_key=offer.integration_key,
                       provider_ref={"toolkit": offer.provider_ref, "tools_count": meta.get("tools_count") or 0, "icon": offer.icon,
                                     "category": offer.category, "publisher": offer.publisher}, status="configured", enabled=False)
         s.add(m)

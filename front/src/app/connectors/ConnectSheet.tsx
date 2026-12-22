@@ -2,12 +2,13 @@
 import { motion } from "motion/react";
 import { useState } from "react";
 import Icon from "@/components/Icons";
+import Markdown from "@/components/Markdown";
 import Segmented from "@/components/ui/Segmented";
 import Sheet from "@/components/ui/Sheet";
 import { ApiError } from "@/lib/api";
 import { callbackUrl } from "@/lib/oauth/signin";
 import { F } from "@/lib/ui";
-import { Cand, commandLine, emptyLaunch, host, parseEnv, slugify, Tile } from "./model";
+import { Cand, commandLine, emptyLaunch, host, parseEnv, slugify, sourceLabel, Tile } from "./model";
 
 export type Submit = { slug: string; name: string; description: string; launch: Cand["launch"]; env: Record<string, string>; catalogId?: string;
   /** Provider-backed integration (Composio, ...): connect through the provider instead of an MCP server config. */
@@ -65,18 +66,19 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
 
   const tools = e?.tools ?? [], shown = allTools ? tools : tools.slice(0, TOOLS_SHOWN);
   const links = e ? ([["docs", "Docs"], ["support", "Support"], ["privacy", "Privacy"]] as const).filter(([k]) => e.links[k]) : [];
+  const official = cand.official ?? e?.official;
+  const about = cand.description && cand.description !== cand.blurb ? cand.description : "";
 
   return (
     <form onSubmit={go} className="stack" style={{ gap: 16 }}>
       <div className="cx-head">
         <span className="cx-tilewrap">
           <Tile name={name || "?"} icon={cand.icon ?? (custom ? "plug" : undefined)} src={cand.iconUrl} lg />
-          {e?.official && <motion.span className="cx-tilebadge" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 22, delay: 0.15 }}><Seal size={18} /></motion.span>}
+          {official && <motion.span className="cx-tilebadge" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 22, delay: 0.15 }}><Seal size={18} /></motion.span>}
         </span>
         <div className="grow">
           <h3>{custom ? "Add your own" : cand.name}</h3>
-          {composio && <div className="cx-sub clip">via Composio</div>}
-          {e && <div className="cx-sub clip">{e.publisher.name}{e.official ? " · Official" : ""}</div>}
+          {!custom && <div className="cx-sub clip">{sourceLabel(cand)}{cand.publisher ? ` · ${cand.publisher}` : ""}{official ? " · Official" : ""}</div>}
           {!custom && <div className="cx-sub cx-clamp">{cand.blurb}</div>}
         </div>
       </div>
@@ -116,9 +118,9 @@ function Body({ cand, taken, onSubmit }: { cand: Cand; taken: Set<string>; onSub
       {custom && <div className="cx-note warn"><Icon n="alert" size={16} /><span>{http ? "It will see whatever the agent sends it. Only add servers you trust." : "A command runs on this machine with your permissions. Only add what you trust."}</span></div>}
       {!composio && e && !e.official && !e.connect.made_for && <div className="cx-note"><Icon n="cloud" size={16} /><span>Run by {host(e.connect.url) || "a third party"}, not by {e.publisher.name || "the vendor"} itself. It sees what the agent sends it.</span></div>}
 
-      {!composio && (links.length > 0 || !custom) && <details className="cx-details"><summary>About</summary>
-        {e?.description && e.description !== cand.blurb && <p className="small" style={{ margin: "0 0 10px" }}>{e.description}</p>}
-        {!custom && <><div className="small muted">{http ? "Connects to" : "Runs"}</div><code>{cand.ownUrl && !own ? "your own URL" : commandLine(cand.ownUrl ? { ...launch, url: own } : cand.arg ? { ...launch, args: [...launch.args.slice(0, -1), argv] } : launch)}</code></>}
+      {!custom && (about || links.length > 0 || !composio) && <details className="cx-details"><summary>About</summary>
+        {about && <div className="cx-about"><Markdown text={about} /></div>}
+        {!composio && <><div className="small muted">{http ? "Connects to" : "Runs"}</div><code>{cand.ownUrl && !own ? "your own URL" : commandLine(cand.ownUrl ? { ...launch, url: own } : cand.arg ? { ...launch, args: [...launch.args.slice(0, -1), argv] } : launch)}</code></>}
         {links.length > 0 && <div className="cx-links">{links.map(([k, label]) => <a key={k} href={e!.links[k]!} target="_blank" rel="noopener noreferrer">{label}<Icon n="out" size={13} /></a>)}</div>}
       </details>}
 

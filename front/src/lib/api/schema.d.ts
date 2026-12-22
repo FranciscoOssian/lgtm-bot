@@ -1644,8 +1644,25 @@ export interface components {
         IntegrationOptionOut: {
             /** Auth Kind */
             auth_kind: string;
+            /**
+             * Category
+             * @description Category supplied by this provider
+             * @default other
+             */
+            category?: string;
             /** Connection Provider */
             connection_provider: string;
+            /**
+             * Description
+             * @description Full description supplied by this provider
+             * @default
+             */
+            description?: string;
+            /**
+             * Icon
+             * @description Icon URL supplied by this provider (may differ from the grouped card icon)
+             */
+            icon?: string | null;
             /**
              * Installed
              * @description Status of the connection for this provider option, if any
@@ -1659,8 +1676,20 @@ export interface components {
             provider: string;
             /** Provider Ref */
             provider_ref: string;
+            /**
+             * Publisher
+             * @description Publisher supplied by this provider
+             * @default
+             */
+            publisher?: string;
             /** Signin */
             signin: boolean;
+            /**
+             * Tagline
+             * @description Short line supplied by this provider
+             * @default
+             */
+            tagline?: string;
         };
         /** IntegrationProviderOut */
         IntegrationProviderOut: {
@@ -1756,6 +1785,11 @@ export interface components {
             args: string[];
             /** Catalog Id */
             catalog_id: string | null;
+            /**
+             * Category
+             * @description Catalog category, when known
+             */
+            category?: string | null;
             /** Command */
             command: string | null;
             /** Description */
@@ -1767,6 +1801,11 @@ export interface components {
              * @description Names only; values are encrypted and never returned
              */
             env_keys: string[];
+            /**
+             * Icon
+             * @description Icon URL from the catalog/provider, when known
+             */
+            icon?: string | null;
             /** Id */
             id: string;
             /**
@@ -1785,6 +1824,11 @@ export interface components {
              * @enum {string}
              */
             provider?: "mcp" | "composio";
+            /**
+             * Provider Ref
+             * @description Provider's own reference for this connection (JSON registry id or Composio toolkit slug)
+             */
+            provider_ref?: string | null;
             /**
              * Signin
              * @description none = no sign-in; needed = sign in (again) before connecting
@@ -2275,6 +2319,12 @@ export interface components {
         };
         /** PushSubscribeIn */
         PushSubscribeIn: {
+            /**
+             * Device Id
+             * @description Stable id for this browser profile, so a rotated endpoint replaces its old row
+             * @default
+             */
+            device_id?: string;
             /** Endpoint */
             endpoint: string;
             /**
@@ -2290,6 +2340,11 @@ export interface components {
              * @default
              */
             label?: string;
+            /**
+             * Origin
+             * @description App origin that created this subscription (window.location.origin)
+             */
+            origin: string;
             /**
              * User Agent
              * @default

@@ -19,7 +19,8 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
 - **Front-end**: `tsc`, `next build`, and `npm run verify` (mock API + production server + Playwright/Chrome at
   desktop and 390×844, light and dark): no console errors, no horizontal overflow, tab bar/drawer/sheet behaviors,
   composer, streamed reply, tap targets, manifest/icons/service worker, key flows (bell, tasks, memory, voice sheet,
-  connectors, calls, push toggle states). The smoke test runs against the **mock API**, not the real backend.
+  connectors including same-name sources, Markdown About and provider icons, theme Light/Dark/System incl. live
+  device change, calls, push toggle states). The smoke test runs against the **mock API**, not the real backend.
 - **Layers/lint**: `ruff`, `import-linter` (routes are a leaf), `scripts/quality.sh full` runs all of the above.
 - **Docker**: images build (`docker compose build`) and the backend runs in the container; deploy script dry-runs
   with a fake `gcloud`/`docker`.
@@ -47,6 +48,8 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
   fills or text, so arbitrary component edits cannot be done through this connector.
 - **Push to a real device** (FCM/Apple): delivery, iOS Safari installed-PWA behavior, and a phone re-registering
   after the per-device toggle fix. The push routes were exercised live against Postgres with a fake push service.
+  Origin/VAPID scoping, rotated-endpoint replacement and stale-row cleanup are covered by unit tests and the mock-API
+  smoke test only; the real browser subscription flow after an origin change was not exercised here.
 - **Browser push round-trip / service worker in a real browser**: only the mock-API smoke test and API-level tests.
 - **Voice with real hardware**: a real microphone, echo/barge-in with speakers, real cloud voices (OpenAI, ElevenLabs,
   Deepgram Aura), yes/no keywords with real speech, call latency on the owner's machine, the call on a phone.

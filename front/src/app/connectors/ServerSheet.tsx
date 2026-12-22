@@ -3,7 +3,7 @@ import { useState } from "react";
 import Icon from "@/components/Icons";
 import Sheet from "@/components/ui/Sheet";
 import type { S } from "@/lib/api";
-import { Tile, toolsLabel } from "./model";
+import { CAT_ICON, serverSourceLabel, Tile, toolsLabel } from "./model";
 
 type Policy = "allow" | "ask" | "deny";
 export type ServerActions = { connect: (s: S["McpServerOut"]) => Promise<void>; signin: (s: S["McpServerOut"]) => Promise<void>; disconnect: (s: S["McpServerOut"]) => Promise<void>; remove: (s: S["McpServerOut"]) => Promise<void>; policy: (s: S["McpServerOut"], tool: string, v: Policy | "") => Promise<void> };
@@ -11,17 +11,18 @@ export type ServerActions = { connect: (s: S["McpServerOut"]) => Promise<void>; 
 const status = (s: S["McpServerOut"]) => (s.status === "connected" ? toolsLabel(s.tools_count || s.tools.length) : s.signin === "needed" ? "Needs sign-in" : s.status === "error" ? "Couldn't connect" : "Off");
 
 /** A connected thing: what it is, whether it works, and the few things you can do to it. */
-export default function ServerSheet({ server, icon, actions, onClose }: { server: S["McpServerOut"] | null; icon?: string; actions: ServerActions; onClose: () => void }) {
+export default function ServerSheet({ server, actions, onClose }: { server: S["McpServerOut"] | null; actions: ServerActions; onClose: () => void }) {
   const [busy, setBusy] = useState(false), [sure, setSure] = useState(false), [err, setErr] = useState<string | null>(null);
   const run = async (fn: () => Promise<void>, close = false) => { setBusy(true); setErr(null); try { await fn(); if (close) onClose(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } setBusy(false); };
   const s = server;
+  const icon = s ? (s.category ? CAT_ICON[s.category] : s.provider === "composio" ? "cloud" : "plug") : undefined;
   return (
     <Sheet open={!!s} onOpenChange={(o) => { if (!o) { setSure(false); setErr(null); onClose(); } }} title={s ? s.name : "Connector"}>
       {s && <>
         <div className="cx-head">
-          <Tile name={s.name} icon={icon} lg />
+          <Tile name={s.name} icon={icon} src={s.icon} lg />
           <div className="grow"><h3>{s.name}</h3>
-            <div className="cx-sub row" style={{ gap: 6 }}><span className={"cx-dot " + (s.status === "connected" ? "ok" : s.status === "error" ? "err" : "")} />{status(s)}</div></div>
+            <div className="cx-sub row" style={{ gap: 6 }}><span className={"cx-dot " + (s.status === "connected" ? "ok" : s.status === "error" ? "err" : "")} />{serverSourceLabel(s)} · {status(s)}</div></div>
         </div>
         {s.status === "error" && s.last_error && <div className="banner" role="alert">{s.last_error.slice(0, 280)}</div>}
         {err && <div className="banner" role="alert">{err}</div>}
