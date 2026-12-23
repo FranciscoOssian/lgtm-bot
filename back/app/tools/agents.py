@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from .. import runtime
+from .. import mailbox, runtime
 from ..config import get_settings
 from ..db import SessionLocal
 from ..models import Conversation, Message, Usage
@@ -69,6 +69,44 @@ async def list_agents(a, ctx: ToolContext):
             elapsed = int((now - c.created_at).total_seconds()) if c.created_at else 0
             lines.append(f"- id={c.id} | {c.title} | {c.agent_status or 'unknown'} | tool={current or '-'} | todos={todos} | elapsed={elapsed}s")
     return "\n".join(lines) or "no agents"
+
+
+async def send_message(a, ctx: ToolContext):
+    to = str(a.get("to") or "")
+    text = str(a.get("text") or "")
+    kind = a.get("kind") or "info"
+    if kind not in ("info", "question"):
+        raise ToolError("kind must be info or question")
+    reply_to = a.get("reply_to") or None
+    async with SessionLocal() as s:
+        me = await s.get(Conversation, ctx.conversation_id)
+        target = None
+        if to == "parent":
+            if me is not None and me.parent_id:
+                target = await s.get(Conversation, me.parent_id)
+        elif to:
+            cand = await s.get(Conversation, to)
+            if cand is not None and cand.kind == "agent" and cand.parent_id == ctx.conversation_id:
+                target = cand
+        if target is None:
+            raise ToolError("you can only message your parent or your own agents")
+        target_id, target_is_agent = target.id, target.kind == "agent"
+    from ..agent import MANAGER
+    async with MANAGER.locks[target_id]:
+        pair = tuple(sorted((ctx.conversation_id, target_id)))
+        if MANAGER.pair_messages.get(pair, 0) >= 10:
+            raise ToolError("message limit reached: at most 10 messages between the same pair without another tool call")
+        msg = await mailbox.post(target_id, text, from_id=ctx.conversation_id, kind=kind, reply_to=reply_to)
+        MANAGER.pair_messages[pair] = MANAGER.pair_messages.get(pair, 0) + 1
+        if MANAGER.active(target_id) is None:
+            if target_is_agent:
+                async with SessionLocal() as s:
+                    c = await s.get(Conversation, target_id)
+                    if c is not None:
+                        c.agent_status = "running"
+                        await s.commit()
+            await runtime.start_run(target_id, text, add_user=False, headless=target_is_agent, tz=ctx.tz)
+    return f"message sent (id={msg.id})"
 
 
 async def stop_agent(a, ctx: ToolContext):

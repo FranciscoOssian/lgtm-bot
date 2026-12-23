@@ -79,6 +79,12 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
   lifecycle/startup and child approvals against a real PostgreSQL with a fake provider; not verified with a real
   model provider. A woken orchestrator runs interactive (`headless=False`), so an approval with nobody there expires
   after 600 s. The child approval card in chat is covered by the mock-API browser smoke test only (desktop + mobile).
+- **Phase 3 parent/child messages and interruption**: `back/tests/test_messaging.py` and `back/tests/test_interrupt.py`
+  cover allowed pairs, waking a finished child with its history, the shared pair ping-pong limit (10 messages, reset by
+  a non-messaging tool call in either conversation), urgent abort/redo (max 3 per run), read-tool cancellation,
+  approval withdrawal and urgent delivery from parent/child/user against a real PostgreSQL with a fake provider; not
+  verified with a real model provider. User messages do not set urgent (owner decision); `ask_user` waits are not
+  withdrawn by urgent.
 - **Subagent report after `start_run` failure**: if `start_run` raises after `mailbox.post` in `_finish_agent`
   (e.g. no model configured), the child report stays pending with no run started until a later run delivers it.
 - **Run timing diagnostics**: stored messages/events/usage expose model-call `duration_ms`, tool `duration_ms`

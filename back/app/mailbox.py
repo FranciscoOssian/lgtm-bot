@@ -7,11 +7,20 @@ from .models import AgentMessage, Conversation, Message, now
 
 async def post(to_id: str, text: str, *, from_id: str | None = None, kind: str = "info", reply_to: str | None = None,
                attachments: list | None = None) -> AgentMessage:
+    is_parent = False
     async with SessionLocal() as s:
         m = AgentMessage(to_id=to_id, from_id=from_id, kind=kind, reply_to=reply_to, text=text, attachments=attachments or [])
         s.add(m)
         await s.commit()
-        return m
+        if from_id is not None:
+            target = await s.get(Conversation, to_id)
+            is_parent = target is not None and target.parent_id == from_id
+    if is_parent:
+        from .agent import MANAGER
+        run = MANAGER.active(to_id)
+        if run is not None:
+            run.urgent.set()
+    return m
 
 
 async def has_pending(conv_id: str) -> bool:
@@ -23,7 +32,10 @@ async def has_pending(conv_id: str) -> bool:
 
 
 async def deliver(conv_id: str, *, only_user: bool = False) -> list[dict]:
-    from .agent import to_neutral  # lazy: agent imports this module
+    from .agent import MANAGER, to_neutral  # lazy: agent imports this module
+    run = MANAGER.active(conv_id)
+    if run is not None:
+        run.urgent.clear()
     async with SessionLocal() as s:
         q = select(AgentMessage).where(AgentMessage.to_id == conv_id, AgentMessage.delivered_at.is_(None))
         if only_user:
