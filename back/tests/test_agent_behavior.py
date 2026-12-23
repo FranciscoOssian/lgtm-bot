@@ -368,6 +368,11 @@ def _call_model_harness(monkeypatch):
     monkeypatch.setattr(agent, "record_usage", fake_usage)
     monkeypatch.setattr(agent, "emit_event", fake_event)
     monkeypatch.setattr(agent, "visible_tools", lambda rc: {})
+
+    async def fake_deliver(_cid):
+        return []
+
+    monkeypatch.setattr(agent.mailbox, "deliver", fake_deliver)
     return called
 
 
@@ -494,6 +499,15 @@ def _execute_harness(monkeypatch, tmp_path, *, max_iter=1, cancel=False):
     monkeypatch.setattr(agent, "record_usage", fake_usage)
     monkeypatch.setattr(agent, "emit_event", fake_event)
     monkeypatch.setattr(agent, "visible_tools", lambda rc: {"read_file": _tool("read_file")})
+
+    async def fake_has_pending(_cid):
+        return False
+
+    async def fake_deliver(_cid):
+        return []
+
+    monkeypatch.setattr(agent.mailbox, "has_pending", fake_has_pending)
+    monkeypatch.setattr(agent.mailbox, "deliver", fake_deliver)
     run = agent.Run("c1", True)
     if cancel:
         run.cancel.set()

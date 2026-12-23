@@ -41,6 +41,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   const [tick, setTick] = useState(0);
   const host = useCallHost();
   const runRef = useRef<string | null>(null);
+  const currentRef = useRef<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -57,16 +58,17 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   const handle = useCallback((ev: RunEvent) => {
     switch (ev.type) {
       case "assistant_start":
+        currentRef.current = ev.message_id;
         setMsgs((m) => {
           const fresh: Msg = { id: ev.message_id, role: "assistant", text: "", reasoning: "", tool_calls: [], attachments: [], model: ev.model };
           return m.some((x) => x.id === ev.message_id) ? m.map((x) => (x.id === ev.message_id ? fresh : x)) : [...m, fresh];
         }); break;
       case "text_delta": case "reasoning_delta":
-        setMsgs((m) => { const l = m[m.length - 1]; if (!l || l.role !== "assistant") return m;
-          const c = [...m]; c[c.length - 1] = ev.type === "text_delta" ? { ...l, text: l.text + ev.delta } : { ...l, reasoning: l.reasoning + ev.delta }; return c; }); break;
+        setMsgs((m) => { const i = m.findIndex((x) => x.id === currentRef.current); if (i < 0) return m; const l = m[i];
+          const c = [...m]; c[i] = ev.type === "text_delta" ? { ...l, text: l.text + ev.delta } : { ...l, reasoning: l.reasoning + ev.delta }; return c; }); break;
       case "tool_call":
-        setMsgs((m) => { const l = m[m.length - 1]; if (!l) return m; const c = [...m];
-          c[c.length - 1] = { ...l, tool_calls: [...l.tool_calls.filter((t) => t.id !== ev.id), { id: ev.id, name: ev.name, args: ev.args }] }; return c; }); break;
+        setMsgs((m) => { const i = m.findIndex((x) => x.id === currentRef.current); if (i < 0) return m; const l = m[i]; const c = [...m];
+          c[i] = { ...l, tool_calls: [...l.tool_calls.filter((t) => t.id !== ev.id), { id: ev.id, name: ev.name, args: ev.args }] }; return c; }); break;
       case "approval_request":
         setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true, access: ev.access, reason: ev.reason ?? undefined } : t)) }))); break;
       case "tool_result":
@@ -79,8 +81,8 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
         // the run folded its old context into a handoff summary: show it as a work step, not as an answer.
         // A step with no args and an ok result renders as a content-free line (Turn.tsx), so the raw SSE
         // sequence number never shows up in the chat.
-        if (ev.status === "done") setMsgs((m) => { const l = m[m.length - 1]; if (!l) return m; const c = [...m];
-          c[c.length - 1] = { ...l, tool_calls: [...l.tool_calls, { id: `compact-${ev.i ?? Date.now()}`, name: "compact_context", args: {}, result: "ok" }] }; return c; });
+        if (ev.status === "done") setMsgs((m) => { const i = m.findIndex((x) => x.id === currentRef.current); if (i < 0) return m; const l = m[i]; const c = [...m];
+          c[i] = { ...l, tool_calls: [...l.tool_calls, { id: `compact-${ev.i ?? Date.now()}`, name: "compact_context", args: {}, result: "ok" }] }; return c; });
         break;
       case "workspace_changed": setTick((t) => t + 1); break;
       case "error": setError(ev.message); break;
@@ -128,7 +130,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   useEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [msgs, running, question]);
 
   const send = async (text = input) => {
-    if ((!text.trim() && !files.length) || running) return;
+    if (!text.trim() && !files.length) return;
     setError(null);
     if (voice.active) voice.release();
     let cid = id;
@@ -138,6 +140,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
       setMsgs((m) => [...m, { id: "tmp" + Date.now(), role: "user", text, reasoning: "", tool_calls: [], attachments: atts.map((a) => ({ name: a.name })) }]);
       stick.current = true;
       const { run_id } = await api.post("/api/conversations/{cid}/messages", { path: { cid }, json: { text, attachments: atts, tz: tz() } });
+      if (run_id === runRef.current) return;
       if (!id) { window.dispatchEvent(new Event("convs-changed")); router.replace(`/c/${cid}`); return; } // the new page mounts and re-attaches to the live run
       attach(run_id, cid);
     } catch (e) { setError(msgOf(e)); }
@@ -259,7 +262,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
                 {!draft && <label className="iconbtn" title="Attach text files" aria-label="Attach text files"><Icon n="clip" /><input type="file" multiple hidden onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} /></label>}
                 <MicButton v={voice} />
               </div>
-              {running ? <button className="send stop" title="Stop" aria-label="Stop" onClick={stop}><Icon n="stop" size={16} /></button>
+              {running && !input.trim() && !files.length ? <button className="send stop" title="Stop" aria-label="Stop" onClick={stop}><Icon n="stop" size={16} /></button>
                 : <button className="send" title="Send" aria-label="Send" disabled={!input.trim() && !files.length} onClick={() => send()}><Icon n="up" size={18} /></button>}
             </div>
           </div>

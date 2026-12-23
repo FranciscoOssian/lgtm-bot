@@ -83,6 +83,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       if (hBig <= h0) fail(`${name}: composer does not grow with text`);
       await page.fill("textarea[aria-label=Message]", "hello"); await page.click("button[aria-label=Send]"); await page.waitForSelector("text=on it.", { timeout: 8000 }).catch(() => fail(`${name}: streamed reply never rendered`));
       { await page.waitForTimeout(300); const h1 = await page.locator("textarea[aria-label=Message]").evaluate((e) => e.offsetHeight); if (h1 > h0 + 2) fail(`${name}: composer stayed tall after sending (${h1} > ${h0})`); }
+      await page.waitForSelector("button[aria-label=Stop]", { state: "detached", timeout: 8000 }).catch(() => fail(`${name}: run did not finish`));
       // approval: a separate card, fully on screen without scrolling, buttons clickable; the run then finishes
       await page.fill("textarea[aria-label=Message]", "please approve this"); await page.click("button[aria-label=Send]");
       await page.waitForSelector(".xask", { timeout: 6000 }).catch(() => fail(`${name}: approval card did not appear`)); await page.waitForTimeout(700);
@@ -100,6 +101,27 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       // hit-test: composer send button must be the topmost element at its centre
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
       if (!hit) fail(`${name}: send button is covered by another element`);
+      // send while a run is active: queued to the same run, streamed reply neither dropped nor duplicated; Stop stays reachable
+      {
+        await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+        const slowText = `slow run ${name}`, queuedText = `queued during run ${name}`;
+        const beforeReplies = await page.locator(".amsg", { hasText: "Sure — on it." }).count();
+        await page.fill("textarea[aria-label=Message]", slowText); await page.click("button[aria-label=Send]");
+        await page.fill("textarea[aria-label=Message]", queuedText); await page.waitForTimeout(150);
+        if (!(await page.locator("button[aria-label=Send]").isVisible())) fail(`${name}: Send is not shown while running with text`);
+        await page.fill("textarea[aria-label=Message]", "");
+        if (!(await page.locator("button[aria-label=Stop]").isVisible())) fail(`${name}: Stop is not reachable while running with an empty input`);
+        await page.fill("textarea[aria-label=Message]", queuedText);
+        await page.click("button[aria-label=Send]");
+        await page.waitForSelector("button[aria-label=Stop]", { state: "detached", timeout: 8000 }).catch(() => fail(`${name}: run did not finish`));
+        await page.waitForTimeout(400);
+        const slowN = await page.locator(".umsg .pre").filter({ hasText: slowText }).count();
+        const queuedN = await page.locator(".umsg .pre").filter({ hasText: queuedText }).count();
+        const afterReplies = await page.locator(".amsg", { hasText: "Sure — on it." }).count();
+        if (slowN !== 1 || queuedN !== 1) fail(`${name}: queued user messages duplicated or missing (${slowN}, ${queuedN})`);
+        if (afterReplies !== beforeReplies + 1) fail(`${name}: streamed reply duplicated or missing (${beforeReplies} -> ${afterReplies})`);
+        await page.screenshot({ path: `${OUT}${name}-send-while-running.png` });
+      }
       void dark0;
       // connectors: search -> registry card -> sheet (inside viewport, Esc closes); sign-in entry shows the lock, not Connect; registry source sheet
       await page.goto(BASE + "/connectors", { waitUntil: "networkidle" });
@@ -276,6 +298,29 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.waitForTimeout(4000);   // silence: must NOT end the call
       if (!(await page.locator(".xcall").count())) fail(`${name}: silence ended the call`);
       await hear("sim, pode encerrar"); await page.waitForSelector(".xcall", { state: "detached", timeout: 8000 }).catch(() => fail(`${name}: the call did not end after the agent's end_call`));
+      // barge-in during a tool: speaking no longer cancels the run; old speech stays silent; the answer is spoken once
+      await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+      {
+        const st0 = await (await fetch("http://127.0.0.1:4010/__mock/state")).json();
+        await page.click("button[aria-label='Start a call']").catch(() => fail(`${name}: no call button for the barge-in scenario`));
+        await page.waitForSelector(".xcall", { timeout: 3000 }).catch(() => fail(`${name}: call screen did not open (barge-in)`)); await page.waitForTimeout(900);
+        await page.waitForFunction(() => window.__call?.phase() === "listening", null, { timeout: 4000 }).catch(() => fail(`${name}: call never started listening (barge-in)`));
+        const stepsBefore = await page.locator(".xcall-hist li.step").count();
+        await hear("run a slow tool");
+        await page.waitForFunction((n) => document.querySelectorAll(".xcall-hist li.step").length > n, stepsBefore, { timeout: 6000 }).catch(() => fail(`${name}: slow tool step never appeared`));
+        await hear("answer this now");
+        await page.waitForSelector(".xcall-cap .agent:has-text('New answer to your message.')", { timeout: 8000 }).catch(() => fail(`${name}: answer to the queued message was not spoken`));
+        await page.waitForTimeout(600);
+        const st1 = await (await fetch("http://127.0.0.1:4010/__mock/state")).json();
+        const newCancels = st1.cancels.slice(st0.cancels.length);
+        const newTts = st1.tts.slice(st0.tts.length);
+        if (newCancels.length) fail(`${name}: speaking during a tool sent /cancel (${newCancels.join(",")})`);
+        if (newTts.some((t) => t.includes("Old speech two"))) fail(`${name}: old queued speech was still spoken`);
+        const answerCount = newTts.filter((t) => t.includes("New answer to your message.")).length;
+        if (answerCount !== 1) fail(`${name}: the new answer was spoken ${answerCount} times`);
+        await page.click(".xcall button[aria-label='End call']").catch(() => {});
+        await page.waitForSelector(".xcall", { state: "detached", timeout: 5000 }).catch(() => fail(`${name}: call did not close (barge-in)`));
+      }
       await page.evaluate(() => { localStorage.removeItem("call.fakestt"); });
       // task chat: describe → throw-away chat schedules it → close deletes the chat, the task stays
       await page.goto(BASE + "/tasks", { waitUntil: "networkidle" });

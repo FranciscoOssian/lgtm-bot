@@ -5,6 +5,7 @@ import json
 import logging
 import time
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, TypedDict
@@ -15,7 +16,10 @@ from sqlalchemy import select
 
 from . import compaction as _compaction
 from . import hooks as _hooks
-from . import hooks_builtin  # noqa: F401 - registers the built-in hooks (shell policy, repeat-failure guard, result cap)
+from . import (
+    hooks_builtin,  # noqa: F401 - registers the built-in hooks (shell policy, repeat-failure guard, result cap)
+    mailbox,
+)
 from . import policy as _policy
 from . import runtime as _runtime
 from .config import get_settings
@@ -102,6 +106,7 @@ class RunManager:
         self.runs: dict[str, Run] = {}
         self.by_conv: dict[str, str] = {}
         self.session_allow: dict[str, set[str]] = {}
+        self.locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def active(self, conv_id: str) -> Run | None:
         r = self.runs.get(self.by_conv.get(conv_id, ""))
@@ -138,6 +143,7 @@ class RC:  # per-run context handed to graph nodes through `config`
     conv: Any = None                     # the Conversation row (summary / summary_upto_seq are updated by compaction)
     compacted: int = 0                   # automatic compactions done in this run
     compact_failed: int = 0              # consecutive failed attempts (stop retrying after 2, use the shrink path)
+    tz: str = "UTC"                      # user's timezone (a follow-up run started at the end of this one reuses it)
 
 
 class S(TypedDict, total=False):
@@ -250,7 +256,7 @@ def est_tokens(m: dict) -> int:
 
 
 def to_neutral(m: Message) -> dict:
-    if m.role == "user":
+    if m.role in ("user", "agent_message"):
         text = m.text
         for a in m.attachments or []:
             text += f"\n\n[attached file: {a.get('name')}]\n{a.get('content', '')}"
@@ -481,7 +487,9 @@ async def call_model(state: S, config) -> S:
         return {"stop": "token_budget", "pending": []}
 
     history = await _maybe_compact(rc, state)
+    history = history + await mailbox.deliver(rc.conv_id)
     state = {**state, "history": history}
+    rc.history = history
     tools = visible_tools(rc)
     msg = Message(conversation_id=rc.conv_id, role="assistant", model_label=rc.model_cfg.label)
     async with SessionLocal() as s:
@@ -814,6 +822,7 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
     rc = RC(run, conv_id, rules, mc, prov, spec, system, tctx, max_iter or st.max_iterations, token_budget or st.run_token_budget,
             time.time() + st.run_timeout_s, task_run_id, history_budget=st.history_token_budget, history=history, conv=conv)
     rc.call = call
+    rc.tz = tz
     if is_draft:
         rc.only_tools = TASK_TOOLS
         rc.max_iter = min(rc.max_iter, 6)
@@ -881,6 +890,14 @@ async def _execute(rc: RC, history: list) -> None:
     if not run.headless and rc.only_tools is None:
         asyncio.create_task(maybe_extract(rc.conv_id))
         asyncio.create_task(maybe_summarize(rc.conv_id, get_settings().history_token_budget))
+    async with MANAGER.locks[rc.conv_id]:
+        if await mailbox.has_pending(rc.conv_id) and not MANAGER.active(rc.conv_id):
+            if run.stop_reason == "cancelled":
+                await mailbox.deliver(rc.conv_id)
+            else:
+                delivered = await mailbox.deliver(rc.conv_id)
+                if delivered:
+                    await start_run(rc.conv_id, delivered[0]["text"], add_user=False, tz=getattr(rc, "tz", None), call=rc.call)
 
 
 _register_runtime()

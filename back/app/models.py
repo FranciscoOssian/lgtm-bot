@@ -96,6 +96,20 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(TS, default=now)
 
 
+class AgentMessage(Base):
+    __tablename__ = "agent_messages"
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    id: Mapped[str] = mapped_column(String, unique=True, default=uid)
+    to_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), index=True)
+    from_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    kind: Mapped[str] = mapped_column(String, default="info")  # info | question
+    reply_to: Mapped[str | None] = mapped_column(String, nullable=True)
+    text: Mapped[str] = mapped_column(Text, default="")
+    attachments: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)
+    delivered_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+
+
 class Vector(UserDefinedType):
     """PostgreSQL pgvector `vector` column without the pgvector Python package (unconstrained dimensions)."""
     cache_ok = True

@@ -54,6 +54,11 @@ def test_call_model_counts_new_tokens_not_the_resend(monkeypatch):
     monkeypatch.setattr(agent, "stream_chat", fake_stream)
     monkeypatch.setattr(agent, "record_usage", fake_usage)
     monkeypatch.setattr(agent, "emit_event", fake_event)
+
+    async def fake_deliver(_cid):
+        return []
+
+    monkeypatch.setattr(agent.mailbox, "deliver", fake_deliver)
     run = SimpleNamespace(cancel=asyncio.Event(), emit=lambda e: _noop(), usage={"input": 0, "output": 0, "cost": 0.0, "calls": 0},
                           final_text="", error_detail=None, approvals={}, headless=False)
     rc = SimpleNamespace(run=run, conv_id="c1", rules={}, model_cfg=SimpleNamespace(label="m"), provider=SimpleNamespace(), spec=None,

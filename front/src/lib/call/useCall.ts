@@ -46,7 +46,8 @@ export function useCall(convId: string, onClose: () => void) {
   const [lines, setLines] = useState<Line[]>([]), [flying, setFlying] = useState<Line[]>([]);
   const [ask, setAsk] = useState<ToolCall | null>(null), [muted, setMuted] = useState(false), [error, setError] = useState<string | null>(null), [hint, setHint] = useState<string | null>(null);
   const R = useRef({ phase: "connecting" as Phase, mic: 0, buf: "", timer: 0 as unknown as ReturnType<typeof setTimeout>, run: null as string | null, abort: null as AbortController | null,
-    stt: null as Session | null, spk: null as Speaker | null, echo: echoGuard(), echoDropped: 0, ending: false, ask: null as ToolCall | null, said: "", sentence: "", lang: "en-US", closed: false });
+    stt: null as Session | null, spk: null as Speaker | null, echo: echoGuard(), echoDropped: 0, ending: false, ask: null as ToolCall | null, said: "", sentence: "", lang: "en-US", closed: false,
+    muted: false, split: null as ReturnType<typeof sentenceSplitter> | null });
   const set = (p: Phase) => { R.current.phase = p; setPhase(p); };
   const add = (l: Omit<Line, "id">) => setLines((x) => [...x, { ...l, id: Math.random().toString(36).slice(2) }]);
   const fly = (l: Omit<Line, "id">) => { const it = { ...l, id: Math.random().toString(36).slice(2) }; setFlying((x) => [...x.slice(-2), it]); setTimeout(() => setFlying((x) => x.filter((y) => y.id !== it.id)), 2600); };
@@ -61,11 +62,11 @@ export function useCall(convId: string, onClose: () => void) {
   const stream = async (runId: string) => {
     const r = R.current; r.run = runId; r.said = "";
     const ac = new AbortController(); r.abort = ac;
-    const split = sentenceSplitter((s) => { r.spk?.say(s); });
+    r.split = sentenceSplitter((s) => { r.spk?.say(s); });
     try {
       await consumeRunStream(runId, (ev) => {
-        if (ev.type === "assistant_start") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); } r.said = ""; }
-        else if (ev.type === "text_delta") { r.said += ev.delta; split.push(ev.delta); }
+        if (ev.type === "assistant_start") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); } r.said = ""; r.muted = false; r.split = sentenceSplitter((s) => { r.spk?.say(s); }); }
+        else if (ev.type === "text_delta") { r.said += ev.delta; if (!r.muted) r.split?.push(ev.delta); }
         else if (ev.type === "tool_call") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); r.said = ""; } const k = kindOf(ev as ToolCall); const t = `${k.verb} ${target(ev as ToolCall)}`.trim(); fly({ who: "step", text: t, icon: k.icon }); add({ who: "step", text: t, icon: k.icon }); }
         else if (ev.type === "approval_request") {
           const c = { id: ev.id, name: ev.name, args: ev.args, access: ev.access } as ToolCall; r.ask = c; setAsk(c); set("approval");
@@ -74,7 +75,7 @@ export function useCall(convId: string, onClose: () => void) {
         else if (ev.type === "error") setError(ev.message);
       }, { signal: ac.signal });
     } catch (e) { if ((e as Error).name !== "AbortError") setError(String((e as Error).message ?? e)); }
-    split.flush();
+    if (!r.muted) r.split?.flush();
     if (r.said.trim()) add({ who: "agent", text: r.said.trim() });
     r.run = null; r.abort = null;
     if (r.phase === "thinking" && r.spk?.idle()) finishTurnIfIdle();
@@ -84,8 +85,7 @@ export function useCall(convId: string, onClose: () => void) {
   const bargeIn = () => {
     const r = R.current;
     r.spk?.stop();
-    if (r.run) { api.post("/api/runs/{rid}/cancel", { path: { rid: r.run } }).catch(() => {}); r.abort?.abort(); r.run = null; }
-    if (r.ask) { r.ask = null; setAsk(null); }
+    r.muted = !!r.run;
     set("hearing");
   };
 
@@ -108,6 +108,7 @@ export function useCall(convId: string, onClose: () => void) {
     add({ who: "you", text }); set("thinking");
     try {
       const { run_id } = await api.post("/api/conversations/{cid}/messages", { path: { cid: convId }, json: { text, tz: tz(), mode: "call" } });
+      if (run_id === r.run) return;
       stream(run_id);
     } catch (e) { setError(String((e as Error).message ?? e)); set("listening"); }
   };

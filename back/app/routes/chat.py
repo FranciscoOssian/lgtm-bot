@@ -8,10 +8,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import mailbox
 from ..agent import MANAGER, start_run
 from ..core import main_conversation_id
 from ..db import get_session
-from ..models import Conversation, Message
+from ..models import AgentMessage, Conversation, Message
 from ..schemas import ConversationDetail, ConversationOut, MainThread, Ok, RunStarted
 
 r = APIRouter()
@@ -22,7 +23,9 @@ def conv_out(c: Conversation) -> dict:
             "updated_at": c.updated_at.isoformat(), "kind": c.kind, "todos": c.todos}
 
 
-def msg_out(m: Message) -> dict:
+def msg_out(m: Message) -> dict | None:
+    if m.role == "agent_message":
+        return None
     return {"id": m.id, "role": m.role, "text": m.text, "reasoning": m.reasoning, "tool_calls": m.tool_calls, "attachments": [{"name": a.get("name")} for a in m.attachments or []],
             "usage": m.usage, "model": m.model_label, "created_at": m.created_at.isoformat()}
 
@@ -72,8 +75,13 @@ async def get_conversation(cid: str, s: AsyncSession = Depends(get_session)):
     if not c:
         raise HTTPException(404)
     msgs = (await s.execute(select(Message).where(Message.conversation_id == cid).order_by(Message.seq))).scalars().all()
+    pending = (await s.execute(select(AgentMessage).where(AgentMessage.to_id == cid, AgentMessage.from_id.is_(None),
+                                                          AgentMessage.delivered_at.is_(None)).order_by(AgentMessage.seq))).scalars().all()
     run = MANAGER.active(cid)
-    return {**conv_out(c), "summary": c.summary, "messages": [msg_out(m) for m in msgs], "active_run_id": run.id if run else None}
+    messages = [x for m in msgs if (x := msg_out(m)) is not None]
+    messages += [{"id": a.id, "role": "user", "text": a.text, "reasoning": "", "tool_calls": [], "attachments": [{"name": x.get("name")} for x in a.attachments or []],
+                  "usage": None, "model": None, "created_at": a.created_at.isoformat()} for a in pending]
+    return {**conv_out(c), "summary": c.summary, "messages": messages, "active_run_id": run.id if run else None}
 
 
 @r.patch("/conversations/{cid}", response_model=ConversationOut)
@@ -100,8 +108,14 @@ async def delete_conversation(cid: str, s: AsyncSession = Depends(get_session)):
 
 @r.post("/conversations/{cid}/messages", response_model=RunStarted, status_code=200, summary="Send a message; the run continues server-side")
 async def send_message(cid: str, body: MsgIn):
+    atts = [a.model_dump() for a in body.attachments]
     try:
-        run = await start_run(cid, body.text, [a.model_dump() for a in body.attachments], tz=body.tz, call=body.mode == "call")
+        async with MANAGER.locks[cid]:
+            run = MANAGER.active(cid)
+            if run:
+                await mailbox.post(cid, body.text, attachments=atts)
+                return {"run_id": run.id}
+            run = await start_run(cid, body.text, atts, tz=body.tz, call=body.mode == "call")
     except LookupError:
         raise HTTPException(404, "conversation not found")
     except RuntimeError as e:
