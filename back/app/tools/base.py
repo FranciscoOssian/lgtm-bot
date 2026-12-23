@@ -26,6 +26,11 @@ class ToolContext:
     used_tools: set = field(default_factory=set)  # mcp__ names called by the model in this run (never evicted by the cap)
     tz: str = "UTC"
     read: dict[str, str] = field(default_factory=dict)  # resolved path -> sha256 of the content the model has read (read-before-edit)
+    depth: int = 0
+    root_id: str = ""
+    model_id: str = ""
+    kind: str = "chat"
+    agent_integrations: list[str] = field(default_factory=list)
 
 
 # access: read (inspects), internal (agent bookkeeping: memory/todos/notify), write (changes files/state), exec (runs code / external side effects)

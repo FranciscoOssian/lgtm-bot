@@ -69,7 +69,12 @@ class Conversation(Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     title: Mapped[str] = mapped_column(String, default="New chat")
-    kind: Mapped[str] = mapped_column(String, default="chat")  # main | chat (channel) | task
+    kind: Mapped[str] = mapped_column(String, default="chat")  # main | chat (channel) | task | draft | agent
+    parent_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    root_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    agent_status: Mapped[str | None] = mapped_column(String, nullable=True)  # running | done | failed | cancelled
+    agent_config: Mapped[dict] = mapped_column(JSON, default=dict)
     summary: Mapped[str] = mapped_column(Text, default="")
     summary_upto_seq: Mapped[int] = mapped_column(BigInteger, default=0)
     todos: Mapped[list] = mapped_column(JSON, default=list)

@@ -31,6 +31,11 @@ async def init_db() -> None:
         await conn.execute(text("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS device_id VARCHAR"))
         await conn.execute(text("ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS vapid_key VARCHAR DEFAULT '' NOT NULL"))
         await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS active_tools JSON DEFAULT '{}'::json NOT NULL"))
+        await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS parent_id VARCHAR"))
+        await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS root_id VARCHAR"))
+        await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS depth INTEGER DEFAULT 0 NOT NULL"))
+        await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS agent_status VARCHAR"))
+        await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS agent_config JSON DEFAULT '{}'::json NOT NULL"))
         coltype = (await conn.execute(text(
             "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
             "WHERE a.attrelid = 'memories'::regclass AND a.attname = 'embedding' AND NOT a.attisdropped"

@@ -75,6 +75,16 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
 - **Phase 0 limits/tool persistence**: wrap-up reports, `_execute` active-tool saving and `start_run` restoration are
   covered by unit tests with a fake session/provider. The `conversations.active_tools` `ALTER TABLE` was not run
   against a real PostgreSQL database here, and the wrap-up report was not exercised with a real model provider.
+- **Phase 2 subagents**: `back/tests/test_agents.py` covers context isolation, spawn limits and preload, reports,
+  lifecycle/startup and child approvals against a real PostgreSQL with a fake provider; not verified with a real
+  model provider. A woken orchestrator runs interactive (`headless=False`), so an approval with nobody there expires
+  after 600 s. The child approval card in chat is covered by the mock-API browser smoke test only (desktop + mobile).
+- **Subagent report after `start_run` failure**: if `start_run` raises after `mailbox.post` in `_finish_agent`
+  (e.g. no model configured), the child report stays pending with no run started until a later run delivers it.
+- **Run timing diagnostics**: stored messages/events/usage expose model-call `duration_ms`, tool `duration_ms`
+  (which includes any approval wait) and compaction summary usage, but approval-request timestamps are not persisted
+  as events, embedding usage has no `conversation_id`, and provider retries / time-to-first-token are not logged, so
+  a slow run can be narrowed to a call but not fully attributed from stored data alone.
 
 ## Backlog (ideas, not decided)
 Ideas raised but not decided or scheduled: migrate the remaining legacy-CSS screens/forms to Tailwind + shadcn
@@ -82,12 +92,23 @@ primitives (Button, Input, Select, Dialog replacing `confirm()`, Tabs); per-agen
 task completion; i18n (pt-BR); landing page; login for multi-user/remote exposure; classify
 community registry servers into the store's categories with a small "decision" model (Laya / a new model role).
 
+- **Chat UI — reply hidden in the steps trail**: sending a message during a run works and the agent replies, but the
+  reply can end up hidden inside the collapsed steps trail. Cause: `front/src/components/Turn.tsx` shows only the last
+  round's text as the answer; text from earlier rounds (for example a reply followed by more tool calls) is folded as
+  a step. Idea, not yet approved: when a turn has tool calls or several rounds, keep the first round's text visible
+  above the trail.
+- **Voice call calibration**: the microphone picked up part of the agent's own speech, and the conversation flow does
+  not feel natural yet. Needs calibration later.
+
 ## Known limits / deviations (by design)
 - Dots/Duet are reproduced from **public descriptions**, not the products; `AgentDots` is an original implementation.
 - No OAuth for connectors (tokens/env supplied by the user). The morning brief is only as useful as the apps connected.
 - Composio is optional and requires internet/account; without `COMPOSIO_API_KEY` the provider reports `disabled` and the JSON/MCP flow is unchanged. Composio triggers, workbench, proxy execute and meta tools are intentionally out of scope; the project's own autonomy rules/approvals remain authoritative. Remove revokes the Composio connected account; Turn off/Disconnect is local only.
 - `bash` is approval-gated, **not sandboxed**; inside Docker it runs as an unprivileged user in the back container,
   with access to its workspace volume and network.
+- Subagents can be given only provider `mcp` integrations with a non-empty `tools_cache`; any other provider (for
+  example Composio) or an empty cache is rejected by `spawn_agent` ("cannot be delegated"), so the parent does the
+  work itself.
 - Embeddings live in pgvector; semantic ranking is an exact filtered scan in PostgreSQL (no ANN index yet — dimensions
   can vary per embedding model and the corpus is small). Single user, no login (localhost only).
 - Memory extraction is batched/deferred; rolling summaries are heuristic (compaction uses the summarization role model).

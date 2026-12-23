@@ -7,6 +7,7 @@ let chromium; for (const m of ["playwright-core", "playwright"]) { try { ({ chro
 if (!chromium) { console.error("playwright-core not found (npm i -D playwright-core or set NODE_PATH)"); process.exit(2); }
 
 const BASE = process.env.BASE_URL ?? "http://127.0.0.1:3100";
+const MOCK_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:4010";
 const OUT = new URL("./out/", import.meta.url).pathname; mkdirSync(OUT, { recursive: true });
 const ROUTES = ["/", "/chat", "/c/ch-1", "/tasks", "/connectors", "/memory", "/settings", "/settings/models", "/settings/autonomy", "/settings/voice", "/settings/agent", "/settings/activity", "/inbox", "/scheduled"];
 const fails = [];
@@ -98,6 +99,24 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         await page.waitForSelector(".xask .btn.ok", { timeout: 400 }).catch(() => fail(`${name}: Allow does not show its confirmation state`)); }
       await page.waitForSelector("text=Approved and done.", { timeout: 6000 }).catch(() => fail(`${name}: run did not continue after approval`));
       await page.waitForSelector(".xask", { state: "detached", timeout: 3000 }).catch(() => fail(`${name}: approval card stayed after answering`));
+      // child approval (subagent): polled, rendered as a card in the root chat, answered with the child's run id
+      {
+        await fetch(`${MOCK_URL}/__mock/approvals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: [{ id: "child-a1", run_id: "child-run-1", conversation_id: "ch-1", name: "bash", args: '{"command":"echo hi"}', title: "Job search", ts: Date.now() / 1000, unattended: true, where: "/c/ch-1", reason: "Agent: Worker." }] }) });
+        await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+        await page.waitForSelector(".xask:has-text('Agent: Worker.')", { timeout: 5000 }).catch(() => fail(`${name}: child approval card did not appear in the chat`));
+        await page.waitForTimeout(800);
+        { const r = await page.evaluate(() => { const a = document.querySelector(".xask"); if (!a) return null; const b = a.getBoundingClientRect(); return { inside: b.top >= 0 && b.bottom <= innerHeight + 1, inFold: !!a.closest(".xturn") }; });
+          if (r && !r.inside) fail(`${name}: child approval card is not fully visible`);
+          if (r?.inFold) fail(`${name}: child approval card is inside the collapsible work line`); }
+        if (await page.locator(".xask .always").count()) fail(`${name}: child approval card offers "always allow"`);
+        await page.screenshot({ path: `${OUT}${name}-child-approval.png` });
+        await page.locator(".xask button:has-text('Allow')").first().click();
+        await page.waitForSelector(".xask", { state: "detached", timeout: 6000 }).catch(() => fail(`${name}: child approval card stayed after answering`));
+        const st = await fetch(`${MOCK_URL}/__mock/state`).then((r) => r.json());
+        const last = st.approvalCalls?.[st.approvalCalls.length - 1];
+        if (!last || last.run_id !== "child-run-1" || last.call_id !== "child-a1" || last.decision !== "allow") fail(`${name}: child approval was not sent with the child's run id (${JSON.stringify(last)})`);
+        await fetch(`${MOCK_URL}/__mock/approvals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: [] }) });
+      }
       // hit-test: composer send button must be the topmost element at its centre
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
       if (!hit) fail(`${name}: send button is covered by another element`);
@@ -121,6 +140,17 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         if (slowN !== 1 || queuedN !== 1) fail(`${name}: queued user messages duplicated or missing (${slowN}, ${queuedN})`);
         if (afterReplies !== beforeReplies + 1) fail(`${name}: streamed reply duplicated or missing (${beforeReplies} -> ${afterReplies})`);
         await page.screenshot({ path: `${OUT}${name}-send-while-running.png` });
+      }
+      // a queued message between a tool-only round and the answer must not show "Finished without a reply"
+      {
+        await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+        await page.fill("textarea[aria-label=Message]", "split tool run"); await page.click("button[aria-label=Send]");
+        await page.waitForTimeout(300);
+        await page.fill("textarea[aria-label=Message]", "queued during split"); await page.click("button[aria-label=Send]");
+        await page.waitForSelector("text=New answer to your split.", { timeout: 8000 }).catch(() => fail(`${name}: split-turn answer did not render`));
+        await page.waitForSelector("button[aria-label=Stop]", { state: "detached", timeout: 8000 }).catch(() => fail(`${name}: split run did not finish`));
+        await page.waitForTimeout(300);
+        if (await page.locator("text=Finished without a reply").count()) fail(`${name}: split turn showed "Finished without a reply"`);
       }
       void dark0;
       // connectors: search -> registry card -> sheet (inside viewport, Esc closes); sign-in entry shows the lock, not Connect; registry source sheet

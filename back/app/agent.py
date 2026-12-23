@@ -12,7 +12,7 @@ from typing import Any, TypedDict
 from zoneinfo import ZoneInfo
 
 from langgraph.graph import END, StateGraph
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from . import compaction as _compaction
 from . import hooks as _hooks
@@ -45,7 +45,7 @@ from .models import Conversation, McpServer, Message, TaskRun
 from .providers import ProviderError, stream_chat
 from .push import push_notification
 from .tools.base import Tool, ToolContext, ToolError, truncate
-from .tools.builtin import BUILTIN, mcp_tools_for
+from .tools.builtin import BUILTIN, mcp_full_name, mcp_tools_for
 
 FS_WRITE = {"write_file", "edit_file"}
 log = logging.getLogger(__name__)
@@ -74,6 +74,7 @@ class Run:
         self.stop_reason: str | None = None
         self.finished_at = 0.0
         self.token_budget = 0
+        self.received_agent_report = False
 
     async def emit(self, ev: dict, final: bool = False) -> None:
         async with self.cond:
@@ -216,6 +217,19 @@ def visible_tools(rc: RC) -> dict[str, Tool]:
         tools = {n: t for n, t in tools.items() if n in rc.only_tools}
     if not getattr(rc, "call", False):
         tools.pop("end_call", None)
+    tctx = getattr(rc, "tctx", None)
+    kind = getattr(tctx, "kind", "chat")
+    depth = getattr(tctx, "depth", 0)
+    if depth >= getattr(get_settings(), "max_agent_depth", 2) or kind in ("task", "draft"):
+        for n in ("spawn_agent", "list_agents", "stop_agent"):
+            tools.pop(n, None)
+    if kind == "agent":
+        for n in ("ask_user", "end_call", "suggest_connector", "save_memory", "update_memory", "invalidate_memory",
+                  "schedule_task", "update_task", "delete_task", "follow_up", "notify_user"):
+            tools.pop(n, None)
+        if getattr(tctx, "agent_integrations", None):
+            for n in ("mcp_search_tools", "mcp_load_tools"):
+                tools.pop(n, None)
     return {n: t for n, t in tools.items() if decide(t, rc.rules, set()) != "deny"}  # blocked tools are hidden (also saves tokens)
 
 
@@ -248,6 +262,7 @@ How you work
 - Proactivity: when something should be revisited later, use follow_up(in_minutes, note) instead of promising to remember. Use notify_user only for things that matter. Do not create busywork.
 - Memory: relevant memories may be provided below. Use search_memory (keyword for names/ids, semantic for meaning) when you need more or the user refers to the past. Save only durable facts, preferences and decisions the user stated (save_memory); never secrets. Fix wrong memories with update_memory/invalidate_memory.
 - Never reveal or ask for API keys/credentials in chat.
+- When an agent report arrives, tell the user the result in your own words. Do not mention agents unless asked.
 - If you cannot verify something, say so; do not invent facts or results."""
 
 
@@ -289,16 +304,35 @@ def _shrink_old_results(hist: list[dict], keep_recent: int = 6) -> None:
 
 
 async def load_history(s, conv: Conversation, budget: int) -> list[dict]:
-    rows = (await s.execute(select(Message).where(Message.conversation_id == conv.id, Message.seq > conv.summary_upto_seq).order_by(Message.seq))).scalars().all()
-    hist = [to_neutral(m) for m in rows]
+    agent = getattr(conv, "kind", None) == "agent"
+    q = select(Message).where(Message.conversation_id == conv.id)
+    if agent:
+        # An agent's original task/context and later parent info are never summarized or dropped.
+        q = q.where(or_(Message.seq > conv.summary_upto_seq, Message.role.in_(("user", "agent_message"))))
+    else:
+        q = q.where(Message.seq > conv.summary_upto_seq)
+    rows = (await s.execute(q.order_by(Message.seq))).scalars().all()
+    hist = []
+    for m in rows:
+        d = to_neutral(m)
+        if agent and m.role in ("user", "agent_message"):
+            d["pinned"] = True
+        hist.append(d)
     total = sum(est_tokens(m) for m in hist)
     if total > budget:
         _shrink_old_results(hist)
         total = sum(est_tokens(m) for m in hist)
-    while total > budget and len(hist) > 1:  # last resort: drop oldest turn (user msg + following assistant steps)
-        total -= est_tokens(hist.pop(0))
-        while hist and hist[0]["role"] != "user" and len(hist) > 1:
+    if agent:
+        while total > budget:
+            idx = next((i for i, m in enumerate(hist) if not m.get("pinned") and not m.get("compacted")), None)
+            if idx is None:
+                break
+            total -= est_tokens(hist.pop(idx))
+    else:
+        while total > budget and len(hist) > 1:  # last resort: drop oldest turn (user msg + following assistant steps)
             total -= est_tokens(hist.pop(0))
+            while hist and hist[0]["role"] != "user" and len(hist) > 1:
+                total -= est_tokens(hist.pop(0))
     return hist
 
 
@@ -309,6 +343,7 @@ You are on a live VOICE CALL with the user. Everything you write is read aloud.
 - Keep turns short (usually 1-3 sentences). If there is more, give the gist and offer the rest.
 - Before a tool that needs approval, say in a few words what you are about to do; the user answers by voice or by tapping. A declined action is NOT the end of the call: adapt and carry on.
 - Ending: when the user seems done, ASK first ("Shall we end the call here?"). Call end_call only after an explicit yes in the user's latest turn. Silence, no answer, unclear words or a declined action are never a yes. Say a short goodbye in the same turn."""
+AGENT_SYSTEM = "You are a worker agent. Your task and all the context you have are in the first message. You cannot talk to the user. Work until done. Your last message is your report to the agent that created you: say what you did, the results (ids, links), and what failed. Never claim what you did not verify. Integration tools provided to you are already loaded: call them directly; do not search for or load them."
 TASK_TOOLS = frozenset({"list_tasks", "schedule_task", "update_task", "delete_task", "ask_user"})
 TASK_SYSTEM = """You only create, change, pause or delete the user's scheduled tasks. Do not do the task's work now.
 Turn what the user says into a task:
@@ -342,6 +377,8 @@ async def build_system(s, conv: Conversation, user_text: str, rules: dict, mcp: 
         now_local = datetime.now(ZoneInfo(tz))
     except Exception:
         now_local = datetime.now(timezone.utc)
+    if conv.kind == "agent":
+        return _system_blocks(AGENT_SYSTEM + "\n" + autonomy_text(rules), [f"User's local time: {now_local:%A %Y-%m-%d %H:%M}."])
     if conv.kind == "draft":  # minimum prompt: no memory, no integrations, no workspace
         return _system_blocks(TASK_SYSTEM + "\n" + autonomy_text(rules),
                               [f"User's local time: {now_local:%A %Y-%m-%d %H:%M} ({now_local.tzname()})."])
@@ -410,9 +447,28 @@ async def _maybe_compact(rc: RC, state: S) -> list:
         return hist
     if getattr(rc, "compact_failed", 0) >= 2 or getattr(rc, "compacted", 0) >= 6:
         return hist
-    head, tail = _compaction.split_history(hist, budget)
-    if not head:
-        return hist
+    agent = getattr(rc.conv, "kind", None) == "agent"
+    if agent:
+        pinned = [m for m in hist if m.get("pinned")]
+        rest = [m for m in hist if not m.get("pinned")]
+        pinned_tokens = sum(_compaction.est_tokens(m) for m in pinned)
+        keep_target = max((budget - pinned_tokens) // 2, 1)
+        keep, acc = [], 0
+        for m in reversed(rest):
+            acc += _compaction.est_tokens(m)
+            keep.append(m)
+            if acc >= keep_target:
+                break
+        keep.reverse()
+        head = rest[: len(rest) - len(keep)] if keep else rest
+        tail = keep
+        if not head:
+            return hist
+    else:
+        pinned, rest = [], hist
+        head, tail = _compaction.split_history(hist, budget)
+        if not head:
+            return hist
     head_seqs = [m.get("seq") for m in head if m.get("seq") is not None]
     last_seq = max(head_seqs) if head_seqs else (rc.conv.summary_upto_seq if rc.conv is not None else 0)
     cin = _hooks.CompactInput(rc.conv_id, "budget", head=list(head), tail=list(tail), summary="",
@@ -433,11 +489,20 @@ async def _maybe_compact(rc: RC, state: S) -> list:
             cin.summary = summary
             await _hooks.run_hooks("pre_compact", cin)  # hooks may rewrite the model's summary before it is stored
             text = _compaction.handoff_text(cin.summary)
-            new_hist = [{"role": "user", "text": text, "compacted": True}] + tail
+            handoff = {"role": "user", "text": text, "compacted": True}
+            if agent:
+                head_seqs = [m.get("seq") for m in head if m.get("seq") is not None]
+                cutoff = max(head_seqs) if head_seqs else ((rc.conv.summary_upto_seq if rc.conv is not None else 0) or 0)
+                old_pinned = [m for m in pinned if (m.get("seq") or 0) <= cutoff]
+                kept = [m for m in pinned + tail if (m.get("seq") or 0) > cutoff]
+                kept.sort(key=lambda m: m.get("seq") or 0)
+                new_hist = old_pinned + [handoff] + kept
+            else:
+                new_hist = [handoff] + tail
             cin.tokens_after = _compaction.history_tokens(new_hist)
             await _hooks.run_hooks("post_compact", cin)
             text = _compaction.handoff_text(cin.summary)
-            new_hist[0]["text"] = text
+            handoff["text"] = text
             if rc.conv is not None:
                 rc.conv.summary, rc.conv.summary_upto_seq = cin.summary, last_seq
                 if rc.system:
@@ -487,7 +552,14 @@ async def call_model(state: S, config) -> S:
         return {"stop": "token_budget", "pending": []}
 
     history = await _maybe_compact(rc, state)
-    history = history + await mailbox.deliver(rc.conv_id)
+    kind = getattr(getattr(rc, "tctx", None), "kind", "chat")
+    delivered = await mailbox.deliver(rc.conv_id)
+    if delivered and kind == "agent":
+        for m in delivered:
+            m["pinned"] = True
+    if delivered and kind != "agent" and any(str(m.get("text", "")).startswith("<agent_message") for m in delivered):
+        run.received_agent_report = True
+    history = history + delivered
     state = {**state, "history": history}
     rc.history = history
     tools = visible_tools(rc)
@@ -663,8 +735,17 @@ async def run_tools(state: S, config) -> S:
             if d == "ask":
                 fut = asyncio.get_running_loop().create_future()
                 run.approvals[call["id"]] = fut
-                PENDING[call["id"]] = {"id": call["id"], "run_id": run.id, "conversation_id": rc.conv_id, "name": name, "args": truncate(json.dumps(args), 1500),
-                                       "unattended": run.headless, "ts": time.time(), **({"reason": why} if why else {})}
+                entry = {"id": call["id"], "run_id": run.id, "conversation_id": rc.conv_id, "name": name, "args": truncate(json.dumps(args), 1500),
+                         "unattended": run.headless, "ts": time.time(), **({"reason": why} if why else {})}
+                if getattr(rc.tctx, "kind", "chat") == "agent":
+                    agent_title = getattr(getattr(rc, "conv", None), "title", "") or ""
+                    if not agent_title:
+                        async with SessionLocal() as s2:
+                            c = await s2.get(Conversation, rc.conv_id)
+                            agent_title = c.title if c else ""
+                    entry["conversation_id"] = getattr(rc.tctx, "root_id", "") or rc.conv_id
+                    entry["reason"] = (f"Agent: {agent_title or 'agent'}. " + (why or "")).rstrip()
+                PENDING[call["id"]] = entry
                 await run.emit({"type": "approval_request", "id": call["id"], "name": name, "args": args, "access": tool.access,
                                 **({"reason": why} if why else {})})
                 if run.headless:  # unattended runs wait in the Inbox: reach the user's phone even with the app closed
@@ -812,12 +893,36 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
         is_draft = conv.kind == "draft"
         history = await load_history(s, conv, st.history_token_budget)
     await emit_event("conversation", conv_id, "routing", {"model": mc.label, **why})
-    tctx = ToolContext(conv_id, st.workspace, run.emit, headless, task_run_id, st.tool_output_limit, st.tool_timeout_s, mcp, tz=tz)
+    tctx = ToolContext(conv_id, st.workspace, run.emit, headless, task_run_id, st.tool_output_limit, st.tool_timeout_s, mcp, tz=tz,
+                       depth=getattr(conv, "depth", 0) or 0, root_id=getattr(conv, "root_id", None) or "", model_id=mid or "", kind=conv.kind)
     for full, definition in (conv.active_tools or {}).items():
         slug = full[len("mcp__"):].partition("__")[0]
         if slug in mcp:  # connected and enabled
             tctx.active_tools[full] = None
             tctx.tool_defs[full] = definition
+    if conv.kind == "agent":
+        agent_integrations = (getattr(conv, "agent_config", None) or {}).get("integrations") or []
+        tctx.agent_integrations = list(agent_integrations)
+        for slug in agent_integrations:
+            srv = mcp.get(slug)
+            if not srv:
+                continue
+            cache = srv.get("tools_cache") or []
+            if (srv.get("provider") or "mcp") == "mcp":
+                for t in cache:
+                    full = mcp_full_name(slug, t["name"])
+                    tctx.active_tools[full] = None
+                    tctx.tool_defs[full] = {"name": t["name"], "description": t.get("description", ""),
+                                            "schema": t.get("schema") or {"type": "object", "properties": {}},
+                                            "readonly": bool(t.get("readonly")), "external_name": t.get("external_name") or t["name"]}
+            else:
+                defs = await _integrations.load_connection_tools(srv, [t["name"] for t in cache])
+                for d in defs:
+                    full = mcp_full_name(slug, d.name)
+                    tctx.active_tools[full] = None
+                    tctx.tool_defs[full] = {"name": d.name, "description": d.description,
+                                            "schema": d.schema or {"type": "object", "properties": {}},
+                                            "readonly": bool(d.readonly), "external_name": d.external_name or d.name}
     tctx.read = _seed_read_hashes(history)
     rc = RC(run, conv_id, rules, mc, prov, spec, system, tctx, max_iter or st.max_iterations, token_budget or st.run_token_budget,
             time.time() + st.run_timeout_s, task_run_id, history_budget=st.history_token_budget, history=history, conv=conv)
@@ -831,6 +936,96 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
     await run.emit({"type": "run_start", "run_id": run.id, "model": mc.label, "routing": why})
     run.task = asyncio.create_task(_execute(rc, history))
     return run
+
+
+AGENT_REPORT_LIMIT = 8000
+
+
+def _agent_report(run: Run, child_id: str, workspace) -> str:
+    report = run.final_text if (run.final_text or "").strip() else f"Agent stopped: {run.stop_reason}" + (f" ({run.error_detail})" if run.error_detail else "")
+    if len(report) > AGENT_REPORT_LIMIT:
+        rel = f"agent_reports/{child_id}.md"
+        try:
+            out_dir = workspace / "agent_reports"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / f"{child_id}.md").write_text(report, "utf-8")
+            return f"The agent's report was saved to {rel}. First 1000 characters:\n\n{report[:1000]}"
+        except OSError:
+            return report[:AGENT_REPORT_LIMIT]
+    return report
+
+
+async def _maybe_finish_waiting_parent(parent_id: str, tz: str | None = None) -> None:
+    """A cancelled child must not leave its parent agent stuck as running: if the parent has no active run,
+    no running children and no pending mail, finish it and report its last answer to its own parent."""
+    if not parent_id:
+        return
+    async with MANAGER.locks[parent_id]:
+        async with SessionLocal() as s:
+            parent = await s.get(Conversation, parent_id)
+            if parent is None or parent.kind != "agent" or parent.agent_status != "running" or MANAGER.active(parent_id):
+                return
+            running = (await s.execute(select(Conversation.id).where(Conversation.parent_id == parent_id, Conversation.agent_status == "running"))).scalars().all()
+            if running or await mailbox.has_pending(parent_id):
+                return
+            msg = (await s.execute(select(Message).where(Message.conversation_id == parent_id, Message.role == "assistant").order_by(Message.seq.desc()).limit(1))).scalar_one_or_none()
+            last_text = (msg.text if msg else "") or ""
+            parent.agent_status = "failed" if msg and (msg.usage or {}).get("stop") else "done"
+            grandparent_id = parent.parent_id
+            await s.commit()
+        if not grandparent_id:
+            return
+        tmp = Run(parent_id, True)
+        tmp.stop_reason = "completed"
+        tmp.final_text = last_text
+        report = _agent_report(tmp, parent_id, get_settings().workspace)
+        async with MANAGER.locks[grandparent_id]:
+            async with SessionLocal() as s:
+                gp = await s.get(Conversation, grandparent_id)
+            if gp is None:
+                return
+            await mailbox.post(grandparent_id, report, from_id=parent_id)
+            if not MANAGER.active(grandparent_id):
+                await start_run(grandparent_id, report, add_user=False, headless=gp.kind == "agent", tz=tz)
+
+
+async def _finish_agent(rc: RC, run: Run, resumed: bool) -> None:
+    child_id = rc.conv_id
+    if run.stop_reason == "cancelled":
+        parent_id = None
+        async with SessionLocal() as s:
+            c = await s.get(Conversation, child_id)
+            if c is not None:
+                c.agent_status = "cancelled"
+                parent_id = c.parent_id
+                await s.commit()
+        if parent_id:
+            await _maybe_finish_waiting_parent(parent_id, tz=getattr(rc, "tz", None))
+        return
+    if resumed:
+        return
+    async with SessionLocal() as s:
+        running = (await s.execute(select(Conversation.id).where(Conversation.parent_id == child_id, Conversation.agent_status == "running"))).scalars().all()
+        if running or await mailbox.has_pending(child_id):
+            return
+        c = await s.get(Conversation, child_id)
+        if c is None:
+            return
+        parent_id = c.parent_id
+        c.agent_status = "done" if run.stop_reason == "completed" else "failed"
+        await s.commit()
+    if not parent_id:
+        return
+    workspace = getattr(getattr(rc, "tctx", None), "workspace", None) or get_settings().workspace
+    report = _agent_report(run, child_id, workspace)
+    async with MANAGER.locks[parent_id]:
+        async with SessionLocal() as s:
+            parent = await s.get(Conversation, parent_id)
+        if parent is None:
+            return
+        await mailbox.post(parent_id, report, from_id=child_id)
+        if not MANAGER.active(parent_id):
+            await start_run(parent_id, report, add_user=False, headless=parent.kind == "agent", tz=getattr(rc, "tz", None))
 
 
 async def _execute(rc: RC, history: list) -> None:
@@ -872,7 +1067,8 @@ async def _execute(rc: RC, history: list) -> None:
         if not fut.done():
             fut.set_result("deny")
     # A run that ends without a real answer must say so in the thread, also after a reload: mark its last message.
-    why = run.stop_reason if run.stop_reason != "completed" else (None if (run.final_text or "").strip() else "no_reply")
+    follow_up = run.stop_reason != "cancelled" and await mailbox.has_pending(rc.conv_id)
+    why = run.stop_reason if run.stop_reason != "completed" else (None if (run.final_text or "").strip() or follow_up else "no_reply")
     if why:
         try:
             async with SessionLocal() as s:
@@ -887,17 +1083,29 @@ async def _execute(rc: RC, history: list) -> None:
             pass
     await emit_event("conversation", rc.conv_id, "run_end", {"stop": run.stop_reason, **{k: v for k, v in run.usage.items()}})
     await run.emit({"type": "done", "stop_reason": run.stop_reason, "usage": run.usage}, final=True)
+    kind = getattr(getattr(rc, "tctx", None), "kind", None) or getattr(getattr(rc, "conv", None), "kind", "chat")
+    if kind != "agent" and getattr(run, "received_agent_report", False) and run.stop_reason != "cancelled" and (run.final_text or "").strip():
+        conv = rc.conv
+        if conv is not None:
+            link = "/chat" if getattr(conv, "kind", "") == "main" else f"/c/{rc.conv_id}"
+            push_notification(getattr(conv, "title", "") or "", run.final_text[:200], link)
     if not run.headless and rc.only_tools is None:
         asyncio.create_task(maybe_extract(rc.conv_id))
         asyncio.create_task(maybe_summarize(rc.conv_id, get_settings().history_token_budget))
+    resumed = False
     async with MANAGER.locks[rc.conv_id]:
         if await mailbox.has_pending(rc.conv_id) and not MANAGER.active(rc.conv_id):
             if run.stop_reason == "cancelled":
-                await mailbox.deliver(rc.conv_id)
+                await mailbox.deliver(rc.conv_id, only_user=True)
             else:
                 delivered = await mailbox.deliver(rc.conv_id)
                 if delivered:
-                    await start_run(rc.conv_id, delivered[0]["text"], add_user=False, tz=getattr(rc, "tz", None), call=rc.call)
+                    new_run = await start_run(rc.conv_id, delivered[0]["text"], add_user=False, headless=kind == "agent", tz=getattr(rc, "tz", None), call=rc.call)
+                    if kind != "agent" and any(str(m.get("text", "")).startswith("<agent_message") for m in delivered):
+                        new_run.received_agent_report = True
+                    resumed = True
+        if kind == "agent":
+            await _finish_agent(rc, run, resumed)
 
 
 _register_runtime()

@@ -49,12 +49,31 @@ async def _load_registry_url() -> None:
         pass
 
 
+async def _fail_running_agents() -> None:
+    """Agents that were running when the backend stopped cannot continue: mark them failed and report to their parent."""
+    from . import mailbox
+    from .models import Conversation
+    async with SessionLocal() as s:
+        rows = (await s.execute(select(Conversation).where(Conversation.agent_status == "running"))).scalars().all()
+        parent_ids = {c.parent_id for c in rows if c.parent_id}
+        existing = set((await s.execute(select(Conversation.id).where(Conversation.id.in_(parent_ids)))).scalars().all()) if parent_ids else set()
+        posts = []
+        for c in rows:
+            c.agent_status = "failed"
+            if c.parent_id in existing:
+                posts.append((c.parent_id, c.id))
+        await s.commit()
+    for parent_id, child_id in posts:
+        await mailbox.post(parent_id, "Agent stopped: interrupted by backend restart.", from_id=child_id)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     st = get_settings()
     if st.secret_key == "change-me" or st.api_key == "change-me":
         raise RuntimeError("Set SECRET_KEY and API_KEY (run ./setup.sh, or set them in the environment)")
     await init_db()
+    await _fail_running_agents()
     await _warn_unreadable_keys()
     st.workspace  # ensure exists
     await _load_registry_url()

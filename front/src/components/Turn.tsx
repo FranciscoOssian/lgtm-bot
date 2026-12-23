@@ -85,7 +85,7 @@ export default function Turn({ rounds, live, last, onApprove, onRetry, onContinu
   const cards = calls.filter((c) => c.name === "suggest_connector" && !c.is_error).map((c) => ({ id: c.id, ids: cardIds(c.result) })).filter((c) => c.ids.length);
   const failed = calls.filter((c) => c.is_error).length;
   const secs = useElapsed(live);
-  const stop = !live ? (end?.usage?.stop ?? (answer ? null : rounds.some((r) => (r.usage?.input ?? 0) > 0) ? "no_reply" : null)) : null;
+  const stop = !live ? (end?.usage?.stop ?? (answer ? null : !(end?.tool_calls?.length) && rounds.some((r) => (r.usage?.input ?? 0) > 0) ? "no_reply" : null)) : null;
   const usage = rounds.reduce((a, r) => ({ input: a.input + (r.usage?.input ?? 0), output: a.output + (r.usage?.output ?? 0), cached: a.cached + (r.usage?.cached ?? 0), cost: a.cost + (r.usage?.cost ?? 0) }), { input: 0, output: 0, cached: 0, cost: 0 });
   const background = rounds.some((r) => r.model === "background");
   const toolN = calls.length;

@@ -22,12 +22,13 @@ async def has_pending(conv_id: str) -> bool:
         return row is not None
 
 
-async def deliver(conv_id: str) -> list[dict]:
+async def deliver(conv_id: str, *, only_user: bool = False) -> list[dict]:
     from .agent import to_neutral  # lazy: agent imports this module
     async with SessionLocal() as s:
-        rows = (await s.execute(
-            select(AgentMessage).where(AgentMessage.to_id == conv_id, AgentMessage.delivered_at.is_(None)).order_by(AgentMessage.seq)
-        )).scalars().all()
+        q = select(AgentMessage).where(AgentMessage.to_id == conv_id, AgentMessage.delivered_at.is_(None))
+        if only_user:
+            q = q.where(AgentMessage.from_id.is_(None))
+        rows = (await s.execute(q.order_by(AgentMessage.seq))).scalars().all()
         if not rows:
             return []
         out: list[Message] = []

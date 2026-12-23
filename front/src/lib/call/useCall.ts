@@ -46,8 +46,8 @@ export function useCall(convId: string, onClose: () => void) {
   const [lines, setLines] = useState<Line[]>([]), [flying, setFlying] = useState<Line[]>([]);
   const [ask, setAsk] = useState<ToolCall | null>(null), [muted, setMuted] = useState(false), [error, setError] = useState<string | null>(null), [hint, setHint] = useState<string | null>(null);
   const R = useRef({ phase: "connecting" as Phase, mic: 0, buf: "", timer: 0 as unknown as ReturnType<typeof setTimeout>, run: null as string | null, abort: null as AbortController | null,
-    stt: null as Session | null, spk: null as Speaker | null, echo: echoGuard(), echoDropped: 0, ending: false, ask: null as ToolCall | null, said: "", sentence: "", lang: "en-US", closed: false,
-    muted: false, split: null as ReturnType<typeof sentenceSplitter> | null });
+    stt: null as Session | null, spk: null as Speaker | null, echo: echoGuard(), echoDropped: 0, ending: false, ask: null as ToolCall | null, askRun: null as string | null,
+    decided: new Set<string>(), said: "", sentence: "", lang: "en-US", closed: false, muted: false, split: null as ReturnType<typeof sentenceSplitter> | null });
   const set = (p: Phase) => { R.current.phase = p; setPhase(p); };
   const add = (l: Omit<Line, "id">) => setLines((x) => [...x, { ...l, id: Math.random().toString(36).slice(2) }]);
   const fly = (l: Omit<Line, "id">) => { const it = { ...l, id: Math.random().toString(36).slice(2) }; setFlying((x) => [...x.slice(-2), it]); setTimeout(() => setFlying((x) => x.filter((y) => y.id !== it.id)), 2600); };
@@ -69,8 +69,8 @@ export function useCall(convId: string, onClose: () => void) {
         else if (ev.type === "text_delta") { r.said += ev.delta; if (!r.muted) r.split?.push(ev.delta); }
         else if (ev.type === "tool_call") { if (r.said.trim()) { add({ who: "agent", text: r.said.trim() }); r.said = ""; } const k = kindOf(ev as ToolCall); const t = `${k.verb} ${target(ev as ToolCall)}`.trim(); fly({ who: "step", text: t, icon: k.icon }); add({ who: "step", text: t, icon: k.icon }); }
         else if (ev.type === "approval_request") {
-          const c = { id: ev.id, name: ev.name, args: ev.args, access: ev.access } as ToolCall; r.ask = c; setAsk(c); set("approval");
-        } else if (ev.type === "tool_result") { if (r.ask?.id === ev.id) { r.ask = null; setAsk(null); } }
+          const c = { id: ev.id, name: ev.name, args: ev.args, access: ev.access } as ToolCall; r.ask = c; r.askRun = runId; setAsk(c); set("approval");
+        } else if (ev.type === "tool_result") { if (r.ask?.id === ev.id) { r.ask = null; r.askRun = null; setAsk(null); } }
         else if (ev.type === "call_end") r.ending = true;
         else if (ev.type === "error") setError(ev.message);
       }, { signal: ac.signal });
@@ -90,10 +90,11 @@ export function useCall(convId: string, onClose: () => void) {
   };
 
   const decide = useCallback(async (d: D) => {
-    const r = R.current, c = r.ask; if (!c || !r.run) return;
-    await api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid: r.run, call_id: c.id }, json: { decision: d } });
+    const r = R.current, c = r.ask, rid = r.askRun || r.run; if (!c || !rid) return;
+    await api.post("/api/runs/{rid}/approvals/{call_id}", { path: { rid, call_id: c.id }, json: { decision: d } });
+    r.decided.add(c.id);
     add({ who: "step", text: `${d === "deny" ? "Declined" : "Allowed"}: ${kindOf(c).verb} ${target(c)}`.trim(), icon: d === "deny" ? "x" : "check", ok: d !== "deny" });
-    r.ask = null; setAsk(null); set("thinking");      // the run continues either way; a "no" never ends the call
+    r.ask = null; r.askRun = null; setAsk(null); set(r.run ? "thinking" : "listening");      // the run continues either way; a "no" never ends the call
   }, []);
 
   const submit = async (text: string) => {
@@ -113,6 +114,39 @@ export function useCall(convId: string, onClose: () => void) {
     } catch (e) { setError(String((e as Error).message ?? e)); set("listening"); }
   };
   const submitRef = useRef(submit); submitRef.current = submit;
+  const streamRef = useRef(stream); streamRef.current = stream;
+
+  useEffect(() => {
+    if (!convId) return;
+    const tick = () => {
+      const r = R.current;
+      if (r.closed || document.hidden) return;
+      api.get("/api/approvals").then((list) => {
+        const cur = R.current;
+        if (cur.closed) return;
+        const mine = list.filter((a) => a.conversation_id === convId && a.run_id !== cur.run && !cur.decided.has(a.id));
+        if (cur.ask) {
+          if (cur.askRun !== cur.run && !mine.some((a) => a.id === cur.ask?.id)) {
+            cur.ask = null; cur.askRun = null; setAsk(null);
+            if (cur.phase === "approval") set(cur.run ? "thinking" : "listening");
+          }
+        } else if (mine.length) {
+          const a = mine[0];
+          let args: Record<string, unknown> = {};
+          try { args = JSON.parse(a.args); } catch { args = a.name === "bash" ? { command: a.args } : {}; }
+          const c = { id: a.id, name: a.name, args, access: a.name === "bash" ? "exec" : undefined } as ToolCall;
+          cur.ask = c; cur.askRun = a.run_id; setAsk(c); set("approval");
+        }
+      }).catch(() => {});
+      if (r.run) return;
+      api.get("/api/conversations/{cid}", { path: { cid: convId } }).then((c) => {
+        if (c.active_run_id && !R.current.run && !R.current.closed) streamRef.current(c.active_run_id);
+      }).catch(() => {});
+    };
+    tick();
+    const t = setInterval(tick, 3000);
+    return () => clearInterval(t);
+  }, [convId]);
 
   const listen = useCallback(async (cfg: VoiceCfg) => {
     const r = R.current;

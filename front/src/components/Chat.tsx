@@ -2,7 +2,7 @@
 import { takeResume } from "@/lib/oauth/signin";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, tz } from "@/lib/api";
+import { api, tz, type S } from "@/lib/api";
 import { consumeRunStream } from "@/lib/api/stream";
 import { msgOf } from "@/lib/ui";
 import { useVoice } from "@/lib/voice/useVoice";
@@ -14,6 +14,7 @@ import AgentDots from "./ui/AgentDots";
 import ProgressRing from "./ui/ProgressRing";
 import Tip from "./ui/Tip";
 import Markdown from "./Markdown";
+import NeedsYou from "./NeedsYou";
 import SidePanel from "./SidePanel";
 import Turn from "./Turn";
 import { useCallHost } from "@/lib/call/CallHost";
@@ -36,6 +37,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   const [error, setError] = useState<string | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [approvals, setApprovals] = useState<S["PendingApproval"][]>([]);
   const [panel, setPanel] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [tick, setTick] = useState(0);
@@ -127,6 +129,21 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
     return () => clearInterval(t);
   }, [id, attach]);
 
+  const reloadApprovals = useCallback(() => {
+    if (!id || document.hidden) return;
+    api.get("/api/approvals").then(setApprovals).catch(() => {});
+  }, [id]);
+
+  // Approvals from a subagent belong to this (root) conversation but are not on its run stream: poll them.
+  useEffect(() => {
+    if (!id) return;
+    reloadApprovals();
+    const t = setInterval(reloadApprovals, 3000);
+    return () => clearInterval(t);
+  }, [id, reloadApprovals]);
+
+  const inlineApprovalIds = new Set(msgs.flatMap((m) => m.tool_calls.filter((t) => t.awaiting).map((t) => t.id)));
+  const pendingApprovals = approvals.filter((a) => a.conversation_id === id && a.run_id !== runRef.current && !inlineApprovalIds.has(a.id));
   useEffect(() => { const el = scroller.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [msgs, running, question]);
 
   const send = async (text = input) => {
@@ -251,6 +268,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
         </div>
 
         <div className="composerwrap"><div className="thread">
+          {pendingApprovals.length > 0 && <NeedsYou items={pendingApprovals} onDone={reloadApprovals} />}
           <div className="composer">
             {files.length > 0 && <div className="row wrap">{files.map((f, i) => <span key={i} className="attach"><Icon n="clip" size={14} />{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" size={12} /></button></span>)}</div>}
             <VoiceStrip v={voice} />

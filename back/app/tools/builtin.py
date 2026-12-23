@@ -15,6 +15,7 @@ from ..integrations import service as integrations
 from ..memory import save_memory, search_memory
 from ..models import Conversation, Memory, Message, Task
 from ..schedule import compute_next
+from .agents import list_agents, spawn_agent, stop_agent
 from .base import Tool, ToolContext, ToolError, obj, truncate
 
 # ---------------------------------------------------------------- filesystem (confined to the workspace)
@@ -597,6 +598,12 @@ BUILTIN: list[Tool] = [
     Tool("suggest_connector", "The user needs an app that isn't connected (e.g. 'Notion', 'Gmail', 'calendar'): show a card in the chat so they can connect it without leaving. need = the app's name, or what it should do.", obj({"need": {"type": "string"}}, ["need"]), suggest_connector, "internal"),
     Tool("mcp_search_tools", "Search the tools of connected integrations by what they do (name, description, argument names). Returns up to 5 tool names with a short description; nothing is activated. Then call mcp_load_tools(server, tools=[...]) for the ones you need.", obj({"query": {"type": "string"}, "server": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]), mcp_search_tools, "internal"),
     Tool("mcp_load_tools", "Activate specific tools of a connected integration so you can call them: pass server and tools=[names] from mcp_search_tools. Without tools, activates the first tools of the server (capped).", obj({"server": {"type": "string"}, "tools": {"type": "array", "items": {"type": "string"}}}, ["server"]), mcp_load_tools, "internal"),
+    Tool("spawn_agent", "Delegate a long, multi-step job to a background agent. It sees NOTHING of this conversation: put the goal, facts, constraints and expected output in task and context. Do simple things yourself. Never start two agents for the same job. Returns at once; the report arrives later as a message. integrations = slugs of connected integrations to give the child; all their tools are preloaded in the child. The task must not ask the child to search or load them.",
+         obj({"title": {"type": "string"}, "task": {"type": "string"}, "context": {"type": "string"},
+              "integrations": {"type": "array", "items": {"type": "string"}, "description": "Connected integration slugs to give the child; all their tools are preloaded in the child. The task must not ask the child to search or load them."}},
+             ["title", "task", "context"]), spawn_agent, "internal"),
+    Tool("list_agents", "List your direct child agents (id, title, status, current tool, todos, elapsed).", obj({}, []), list_agents, "internal"),
+    Tool("stop_agent", "Stop one of your direct child agents and all its descendants.", obj({"agent_id": {"type": "string"}}, ["agent_id"]), stop_agent, "internal"),
 ]
 
 

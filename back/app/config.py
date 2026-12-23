@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     history_token_budget: int = 24_000
     tool_timeout_s: int = 60
     tool_output_limit: int = 20_000
+    # subagents (phase 2): initial, tunable limits
+    max_agent_depth: int = 2
+    max_concurrent_agents: int = 4
+    max_agents_per_tree: int = 12
+    agent_tree_token_budget: int = 1_500_000
     # integration providers (catalog/connection hubs): comma-separated, default json + composio
     integration_providers: str = "json,composio"
     composio_api_key: str = ""

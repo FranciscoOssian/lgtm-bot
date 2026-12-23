@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import mailbox
 from ..agent import MANAGER, start_run
 from ..core import main_conversation_id
-from ..db import get_session
+from ..db import SessionLocal, get_session
 from ..models import AgentMessage, Conversation, Message
 from ..schemas import ConversationDetail, ConversationOut, MainThread, Ok, RunStarted
 
@@ -72,7 +72,7 @@ async def create_conversation(body: ConvIn, s: AsyncSession = Depends(get_sessio
 @r.get("/conversations/{cid}", response_model=ConversationDetail)
 async def get_conversation(cid: str, s: AsyncSession = Depends(get_session)):
     c = await s.get(Conversation, cid)
-    if not c:
+    if not c or c.kind == "agent":
         raise HTTPException(404)
     msgs = (await s.execute(select(Message).where(Message.conversation_id == cid).order_by(Message.seq))).scalars().all()
     pending = (await s.execute(select(AgentMessage).where(AgentMessage.to_id == cid, AgentMessage.from_id.is_(None),
@@ -87,7 +87,7 @@ async def get_conversation(cid: str, s: AsyncSession = Depends(get_session)):
 @r.patch("/conversations/{cid}", response_model=ConversationOut)
 async def patch_conversation(cid: str, body: ConvIn, s: AsyncSession = Depends(get_session)):
     c = await s.get(Conversation, cid)
-    if not c:
+    if not c or c.kind == "agent":
         raise HTTPException(404)
     d = body.model_dump(exclude_unset=True)
     for k, v in d.items():
@@ -98,10 +98,17 @@ async def patch_conversation(cid: str, body: ConvIn, s: AsyncSession = Depends(g
 
 @r.delete("/conversations/{cid}", response_model=Ok)
 async def delete_conversation(cid: str, s: AsyncSession = Depends(get_session)):
-    run = MANAGER.active(cid)
-    if run:
-        run.cancel.set()
-    await s.execute(delete(Conversation).where(Conversation.id == cid))
+    ids = [cid]
+    frontier = [cid]
+    while frontier:
+        kids = (await s.execute(select(Conversation.id).where(Conversation.parent_id.in_(frontier)))).scalars().all()
+        frontier = [k for k in kids if k not in ids]
+        ids.extend(frontier)
+    for x in ids:
+        run = MANAGER.active(x)
+        if run:
+            run.cancel.set()
+    await s.execute(delete(Conversation).where(Conversation.id.in_(ids)))
     await s.commit()
     return {"ok": True}
 
@@ -109,6 +116,10 @@ async def delete_conversation(cid: str, s: AsyncSession = Depends(get_session)):
 @r.post("/conversations/{cid}/messages", response_model=RunStarted, status_code=200, summary="Send a message; the run continues server-side")
 async def send_message(cid: str, body: MsgIn):
     atts = [a.model_dump() for a in body.attachments]
+    async with SessionLocal() as s:
+        c = await s.get(Conversation, cid)
+        if not c or c.kind == "agent":
+            raise HTTPException(404)
     try:
         async with MANAGER.locks[cid]:
             run = MANAGER.active(cid)
