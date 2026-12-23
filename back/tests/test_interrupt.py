@@ -425,6 +425,9 @@ def test_mailbox_post_from_parent_sets_urgent_and_child_or_user_does_not():
         assert run_child.urgent.is_set()
         run_child.urgent.clear()
 
+        await mailbox.post(child, "a question", from_id=root, kind="question")
+        assert not run_child.urgent.is_set(), "a question from the parent never sets urgent"
+
         await mailbox.post(root, "from child", from_id=child)
         assert not run_root.urgent.is_set(), "a message from a child never sets urgent"
 

@@ -1,13 +1,16 @@
 """Subagent tools (phase 2): spawn a hidden background agent, list direct children, stop a child and its subtree."""
+import asyncio
 from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 
-from .. import mailbox, runtime
+from .. import mailbox, runtime, side
 from ..config import get_settings
 from ..db import SessionLocal
-from ..models import Conversation, Message, Usage
+from ..models import Conversation, Message, Usage, uid
 from .base import ToolContext, ToolError
+
+_SIDE_TASKS: set[asyncio.Task] = set()  # keep a reference so a side-question task is not garbage-collected
 
 
 async def spawn_agent(a, ctx: ToolContext):
@@ -96,6 +99,13 @@ async def send_message(a, ctx: ToolContext):
         pair = tuple(sorted((ctx.conversation_id, target_id)))
         if MANAGER.pair_messages.get(pair, 0) >= 10:
             raise ToolError("message limit reached: at most 10 messages between the same pair without another tool call")
+        if kind == "question" and MANAGER.active(target_id) is not None:
+            question_id = uid()
+            MANAGER.pair_messages[pair] = MANAGER.pair_messages.get(pair, 0) + 1
+            task = asyncio.create_task(side.answer(target_id, ctx.conversation_id, question_id, text))
+            _SIDE_TASKS.add(task)
+            task.add_done_callback(_SIDE_TASKS.discard)
+            return f"message sent (id={question_id})"
         msg = await mailbox.post(target_id, text, from_id=ctx.conversation_id, kind=kind, reply_to=reply_to)
         MANAGER.pair_messages[pair] = MANAGER.pair_messages.get(pair, 0) + 1
         if MANAGER.active(target_id) is None:

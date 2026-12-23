@@ -83,8 +83,14 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
   cover allowed pairs, waking a finished child with its history, the shared pair ping-pong limit (10 messages, reset by
   a non-messaging tool call in either conversation), urgent abort/redo (max 3 per run), read-tool cancellation,
   approval withdrawal and urgent delivery from parent/child/user against a real PostgreSQL with a fake provider; not
-  verified with a real model provider. User messages do not set urgent (owner decision); `ask_user` waits are not
-  withdrawn by urgent.
+  verified with a real model provider. Only `info` from the direct parent sets urgent (questions never interrupt or
+  skip anything; user messages do not set urgent — owner decisions); `ask_user` waits are not withdrawn by urgent.
+- **Phase 4 side questions**: `back/tests/test_side.py` covers a question answered while the target is running a slow
+  read tool (transcript shows `STILL RUNNING`, target history and run unchanged, answer posted as `info` with
+  `reply_to`), the `NOT_KNOWN` path queueing the question to the target's mailbox, the error path, usage recorded as
+  `side_question` on the target (counts in the tree budget), transcript cuts/40k limit, and a parent question
+  arriving while a child has a running read tool plus pending calls (nothing interrupted or skipped). Not verified
+  with a real model provider; no front-end UI change (side answers arrive as agent messages).
 - **Subagent report after `start_run` failure**: if `start_run` raises after `mailbox.post` in `_finish_agent`
   (e.g. no model configured), the child report stays pending with no run started until a later run delivers it.
 - **Run timing diagnostics**: stored messages/events/usage expose model-call `duration_ms`, tool `duration_ms`

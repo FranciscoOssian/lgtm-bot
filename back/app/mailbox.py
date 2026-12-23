@@ -15,7 +15,7 @@ async def post(to_id: str, text: str, *, from_id: str | None = None, kind: str =
         if from_id is not None:
             target = await s.get(Conversation, to_id)
             is_parent = target is not None and target.parent_id == from_id
-    if is_parent:
+    if is_parent and kind == "info":  # only an info from the direct parent interrupts; a question never does
         from .agent import MANAGER
         run = MANAGER.active(to_id)
         if run is not None:
