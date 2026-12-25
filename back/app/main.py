@@ -13,7 +13,7 @@ from .config import get_settings
 from .core import get_setting
 from .db import SessionLocal, init_db
 from .models import Task
-from .routes import chat, data, files, push
+from .routes import agents, chat, data, files, push
 from .routes import settings as settings_routes
 from .scheduler import run_task, run_worker
 from .schemas import RUN_EVENT_ADAPTER, Accepted, Ok
@@ -90,7 +90,7 @@ app = FastAPI(title="Personal Agent API", version="1.0.0", lifespan=lifespan, do
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().origins, allow_methods=["*"], allow_headers=["*"])
 
 api = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
-for mod in (chat, settings_routes, data, files, push):
+for mod in (chat, agents, settings_routes, data, files, push):
     api.include_router(mod.r)
 
 

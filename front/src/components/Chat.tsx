@@ -1,7 +1,7 @@
 "use client";
 import { takeResume } from "@/lib/oauth/signin";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, tz, type S } from "@/lib/api";
 import { consumeRunStream } from "@/lib/api/stream";
 import { msgOf } from "@/lib/ui";
@@ -15,12 +15,16 @@ import ProgressRing from "./ui/ProgressRing";
 import Tip from "./ui/Tip";
 import Markdown from "./Markdown";
 import NeedsYou from "./NeedsYou";
+import { agentsChanged } from "@/lib/agents";
 import SidePanel from "./SidePanel";
 import Turn from "./Turn";
 import { useCallHost } from "@/lib/call/CallHost";
 
+/** Only the newest turns are mounted; older ones come in as you scroll up. */
+const PAGE = 30;
 const SUGGEST_MAIN = ["What should I focus on today?", "Remind me tomorrow morning to follow up on this", "Keep an eye on this and tell me if something changes", "Draft a reply for me to review"];
 type Decision = "allow" | "allow_session" | "deny";
+const isAnswer = (m: Msg) => m.tool_calls.length === 0 && m.text.trim() !== "";
 
 /** id=null → a new channel is created on first send. main=true → the single continuous thread. */
 /** draft=true: the throw-away chat inside Tasks (no header, no suggestions). autoSend: first message to send once loaded. */
@@ -47,6 +51,9 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   const abortRef = useRef<AbortController | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [shown, setShown] = useState(PAGE);
+  const hidden = useRef(0);
+  const beforeEarlier = useRef(0); // scroll height before older turns are added, to keep the same text on screen
   const inputRef = useRef(input);
   inputRef.current = input;
   const voice = useVoice(useCallback(() => inputRef.current, []), setInput);
@@ -74,6 +81,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
       case "approval_request":
         setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: true, access: ev.access, reason: ev.reason ?? undefined } : t)) }))); break;
       case "tool_result":
+        agentsChanged(); // a new, messaged or stopped agent shows up without waiting for the next poll
         setMsgs((m) => m.map((x) => ({ ...x, tool_calls: x.tool_calls.map((t) => (t.id === ev.id ? { ...t, awaiting: false, result: ev.result, is_error: ev.is_error, duration_ms: ev.duration_ms } : t)) })));
         setQuestion((q) => (q && q.id === ev.id ? null : q)); break;
       case "question_request": setQuestion({ id: ev.id, question: ev.question, options: ev.options }); break;
@@ -122,11 +130,16 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
   // The agent can post here on its own (scheduled work, follow-ups): pick those messages up while the page is open.
   useEffect(() => {
     if (!id) return;
-    const t = setInterval(() => {
+    const look = () => {
       if (runRef.current || document.hidden) return;
       api.get("/api/conversations/{cid}", { path: { cid: id } }).then((c) => { setMsgs((cur) => (c.messages.length !== cur.length ? c.messages.map(toMsg) : cur)); if (c.active_run_id && !runRef.current) attach(c.active_run_id, id); }).catch(() => {});
-    }, 12000);
-    return () => clearInterval(t);
+    };
+    const t = setInterval(look, 12000);
+    // one of this chat's agents just finished: its report is about to be answered, so look right away
+    let soon: ReturnType<typeof setTimeout>[] = [];
+    const done = (e: Event) => { if ((e as CustomEvent).detail === id) soon = [300, 2000].map((ms) => setTimeout(look, ms)); };
+    window.addEventListener("agent-finished", done);
+    return () => { clearInterval(t); soon.forEach(clearTimeout); window.removeEventListener("agent-finished", done); };
   }, [id, attach]);
 
   const reloadApprovals = useCallback(() => {
@@ -195,14 +208,47 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
     setFiles(out.slice(0, 5));
   };
 
-  // user message, then one Turn per run of assistant rounds
-  const groups: ({ user: Msg; rounds?: undefined } | { user?: undefined; rounds: Msg[] })[] = [];
-  for (const m of msgs) {
-    const g = groups[groups.length - 1];
-    if (m.role === "user") groups.push({ user: m });
-    else if (g && g.rounds && m.model !== "background" && g.rounds[0].model !== "background") g.rounds.push(m);
-    else groups.push({ rounds: [m] });
-  }
+  // The thread is rebuilt only when the messages change, never on a keystroke: typing stays fast in a long chat.
+  const actions = useRef({ approve, send, regenerate });
+  actions.current = { approve, send, regenerate };
+  const thread = useMemo(() => {
+    // user message, then one Turn per run of assistant rounds
+    const groups: ({ user: Msg; rounds?: undefined } | { user?: undefined; rounds: Msg[] })[] = [];
+    for (const m of msgs) {
+      const g = groups[groups.length - 1];
+      if (m.role === "user") groups.push({ user: m });
+      // a reply that closed a run stays a reply: an answer the agent started on its own (a report came in) gets its own turn
+      else if (g && g.rounds && m.model !== "background" && g.rounds[0].model !== "background" && !isAnswer(g.rounds[g.rounds.length - 1])) g.rounds.push(m);
+      else groups.push({ rounds: [m] });
+    }
+    // while you read older turns the window does not slide, so nothing above you disappears
+    const start = Math.max(0, groups.length - shown);
+    hidden.current = stick.current ? start : Math.min(hidden.current, start);
+    return groups.slice(hidden.current).map((g, i) => {
+      const gi = hidden.current + i;
+      return g.user ? (
+        <motion.div key={g.user.id} className="umsg" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}><div className="bubble">
+          {g.user.attachments?.map((a) => <span key={a.name} className="attach"><Icon n="clip" size={14} />{a.name}</span>)}
+          <div className="pre">{g.user.text}</div>
+        </div></motion.div>
+      ) : (
+        <Turn key={g.rounds[0].id} rounds={g.rounds} live={running && gi === groups.length - 1} last={gi === groups.length - 1}
+          onApprove={(c, d) => actions.current.approve(c, d)} onSend={(t) => actions.current.send(t)}
+          onRetry={id && !running ? () => actions.current.regenerate() : undefined}
+          onContinue={!running ? () => actions.current.send("Continue from where you stopped, then give me the final answer.") : undefined} />
+      );
+    });
+  }, [msgs, running, shown, id]);
+  const earlier = () => {
+    if (!scroller.current || beforeEarlier.current) return;
+    beforeEarlier.current = scroller.current.scrollHeight;
+    stick.current = false;
+    setShown((n) => n + PAGE);
+  };
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && beforeEarlier.current) { el.scrollTop += el.scrollHeight - beforeEarlier.current; beforeEarlier.current = 0; }
+  }, [shown]);
   const awaiting = !!question || msgs.some((m) => m.tool_calls.some((t) => t.awaiting));
   const dotState = awaiting ? "waiting" : running ? "working" : "idle";
   const last = msgs.length ? msgs[msgs.length - 1] : null;
@@ -215,7 +261,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
       <div className="chatcol">
         {!draft && <header className="chathead">
           <div className="row" style={{ minWidth: 0 }}>
-            <button className="iconbtn mobile-only" aria-label="Open menu" onClick={() => window.dispatchEvent(new Event("open-drawer"))}><Icon n="side" /></button>
+            <button className="iconbtn mobile-only" data-drawer-opener aria-label="Open menu" onClick={() => window.dispatchEvent(new Event("open-drawer"))}><Icon n="side" /></button>
             <AgentDots size={26} state={dotState} />
             <div className="clip title" onDoubleClick={() => !main && rename()} title={main ? "" : "Double-click to rename"}>{main ? "" : "# "}{title}</div>
           </div>
@@ -233,7 +279,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
           </div>
         </header>}
 
-        <div className="scroll" ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 80; }}>
+        <div className="scroll" ref={scroller} onScroll={(e) => { const t = e.currentTarget; stick.current = t.scrollHeight - t.scrollTop - t.clientHeight < 80; if (t.scrollTop < 300 && hidden.current > 0) earlier(); }}>
           <div className="thread">
             {empty && !draft && (
               <div className="hero">
@@ -244,15 +290,8 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
                 {main && <div className="chips">{SUGGEST_MAIN.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}</div>}
               </div>
             )}
-            {groups.map((g, gi) => g.user ? (
-              <motion.div key={g.user.id} className="umsg" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}><div className="bubble">
-                {g.user.attachments?.map((a) => <span key={a.name} className="attach"><Icon n="clip" size={14} />{a.name}</span>)}
-                <div className="pre">{g.user.text}</div>
-              </div></motion.div>
-            ) : (
-              <Turn key={g.rounds[0].id} rounds={g.rounds} live={running && gi === groups.length - 1} last={gi === groups.length - 1} onApprove={approve} onSend={(t) => sendRef.current?.(t)}
-                onRetry={id && !running ? regenerate : undefined} onContinue={!running ? () => send("Continue from where you stopped, then give me the final answer.") : undefined} />
-            ))}
+            {hidden.current > 0 && <button className="chip" style={{ alignSelf: "center" }} onClick={earlier}>Show earlier messages</button>}
+            {thread}
             {showThinking && <Turn rounds={[]} live last onApprove={approve} />}
             {question && (
               <div className="qcard">
@@ -269,7 +308,7 @@ export default function Chat({ id, main = false, draft = false, autoSend }: { id
 
         <div className="composerwrap"><div className="thread">
           {pendingApprovals.length > 0 && <NeedsYou items={pendingApprovals} onDone={reloadApprovals} />}
-          <div className="composer">
+          <div className="composer" data-agent-source>
             {files.length > 0 && <div className="row wrap">{files.map((f, i) => <span key={i} className="attach"><Icon n="clip" size={14} />{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon n="x" size={12} /></button></span>)}</div>}
             <VoiceStrip v={voice} />
             <textarea ref={box} rows={1} value={input} aria-label="Message" enterKeyHint="send" placeholder={draft ? "Change something, or say it's done…" : main ? "Tell your agent what you need…" : "Message this channel…"}

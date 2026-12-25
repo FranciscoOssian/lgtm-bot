@@ -63,7 +63,8 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       if (scheme === "light" || route === "/") await page.screenshot({ path: `${OUT}${name}-${scheme}${route.replaceAll("/", "_") || "_"}.png` });
     }
     if (scheme === "light") {
-      // behaviours
+      // behaviours, each pass on the chat as seeded (the previous pass filled it up)
+      await fetch(`${MOCK_URL}/__mock/seed`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reset: "ch-1" }) });
       await page.goto(BASE + "/", { waitUntil: "networkidle" });
       if (mobile) {
         const tabs = await page.locator(".tabbar a, .tabbar button").count(); if (tabs !== 5) fail(`${name}: tab bar has ${tabs} items, expected 5`);
@@ -116,6 +117,38 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         const last = st.approvalCalls?.[st.approvalCalls.length - 1];
         if (!last || last.run_id !== "child-run-1" || last.call_id !== "child-a1" || last.decision !== "allow") fail(`${name}: child approval was not sent with the child's run id (${JSON.stringify(last)})`);
         await fetch(`${MOCK_URL}/__mock/approvals`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: [] }) });
+      }
+      // background agents: they leap from the chat into the drawer, the panel is read-only, stopping removes them
+      {
+        const agents = (body) => fetch(`${MOCK_URL}/__mock/agents`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+        await agents({ items: [] });
+        await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+        await page.fill("textarea[aria-label=Message]", "spawn agents"); await page.click("button[aria-label=Send]");
+        await page.waitForSelector(".xflight", { state: "attached", timeout: 6000 }).catch(() => fail(`${name}: no mascot took off for a new agent`));
+        await page.waitForSelector(".xflight", { state: "detached", timeout: 8000 }).catch(() => fail(`${name}: a mascot never landed`));
+        if (mobile) { await page.click("[data-drawer-opener]:visible"); await page.waitForTimeout(600); }
+        const rows = await page.locator(".xag").count(); if (rows !== 3) fail(`${name}: drawer shows ${rows} agents, expected 3`);
+        await page.screenshot({ path: `${OUT}${name}-agents.png` });
+        await page.locator(".xag-hit").first().click();
+        await page.waitForSelector(".xap .xap-goal", { timeout: 4000 }).catch(() => fail(`${name}: agent window did not open`));
+        await page.waitForTimeout(600);
+        if (await page.locator(".xap textarea, .xap input").count()) fail(`${name}: the agent window accepts input`);
+        await page.locator(".xap-stop").click();
+        await page.waitForSelector(".xap-stop", { state: "detached", timeout: 4000 }).catch(() => fail(`${name}: Stop did not stop the agent`));
+        await page.click("button[aria-label='Close agent']");
+        await page.waitForSelector(".xap", { state: "detached", timeout: 4000 }).catch(() => fail(`${name}: agent window did not close`));
+        await agents({ items: [] });
+      }
+      // a long chat mounts only its newest turns; scrolling up brings older ones
+      {
+        const long = Array.from({ length: 40 }, (_, i) => [{ id: "lu" + i, role: "user", text: "question " + i, reasoning: "", tool_calls: [], attachments: [] }, { id: "la" + i, role: "assistant", text: "answer " + i + "\n\nmore\n\nmore", reasoning: "", tool_calls: [], attachments: [] }]).flat();
+        const seed = (body) => fetch(`${MOCK_URL}/__mock/seed`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        await seed({ reset: "ch-1" }); await seed({ cid: "ch-1", messages: long });
+        await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" }); await page.waitForTimeout(600);
+        const before = await page.locator(".umsg").count(); if (before >= 40) fail(`${name}: a long chat mounted everything (${before} user messages)`);
+        await page.locator(".chat .scroll").evaluate((e) => { e.scrollTop = 0; }); await page.waitForTimeout(600);
+        const after = await page.locator(".umsg").count(); if (after <= before) fail(`${name}: scrolling up did not bring older messages (${before} -> ${after})`);
+        await seed({ reset: "ch-1" });
       }
       // hit-test: composer send button must be the topmost element at its centre
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
@@ -218,7 +251,7 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
       await page.click("[role=dialog] button:has-text('Remove')").catch(() => {}); await page.click("[role=dialog] button:has-text('Remove Notion')").catch(() => {}); await page.waitForTimeout(450);
       // in the chat: the agent needs Notion -> card -> sign in -> back in the same chat, which tells the agent to go on
       await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
-      await page.fill("textarea", "read my notion pages"); await page.keyboard.press("Enter");
+      await page.fill("textarea", "read my notion pages"); await page.click("button[aria-label=Send]"); // Enter only breaks the line on mobile
       await page.waitForSelector(".xconn button[aria-label='Connect Notion with JSON Registry']", { timeout: 6000 }).catch(() => fail(`${name}: no connect card in the chat`));
       if (!(await page.locator(".xconn button[aria-label='Connect Notion with Composio']").count())) fail(`${name}: chat card does not offer the Composio provider`);
       { const j = await page.locator(".xconn-row:has-text('JSON Registry') img").first().getAttribute("src").catch(() => null); const c = await page.locator(".xconn-row:has-text('Composio') img").first().getAttribute("src").catch(() => null); if (!j || !/icon-192/.test(j) || !c || !/maskable-512/.test(c)) fail(`${name}: chat card does not keep each provider's own icon (${j} / ${c})`); }

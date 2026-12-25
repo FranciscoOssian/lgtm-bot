@@ -38,6 +38,356 @@
         "title": "AgentConfig",
         "type": "object"
       },
+      "AgentDetail": {
+        "properties": {
+          "asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last side question answered about it",
+            "title": "Asked At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "idle": {
+            "description": "Running but between runs: waiting for its own agents",
+            "title": "Idle",
+            "type": "boolean"
+          },
+          "needs_you": {
+            "description": "It is waiting for the user's approval",
+            "title": "Needs You",
+            "type": "boolean"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "root_id": {
+            "description": "Conversation the user sees: the drawer the agent lives in",
+            "title": "Root Id",
+            "type": "string"
+          },
+          "shape": {
+            "description": "Stable index the client maps to a mascot shape",
+            "title": "Shape",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "todos_done": {
+            "title": "Todos Done",
+            "type": "integer"
+          },
+          "todos_total": {
+            "title": "Todos Total",
+            "type": "integer"
+          },
+          "tokens": {
+            "description": "New (not cached) input plus output tokens",
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "told_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last message its parent sent it",
+            "title": "Told At"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentTool"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The call in progress, or the latest one"
+          }
+        },
+        "required": [
+          "id",
+          "root_id",
+          "parent_id",
+          "depth",
+          "title",
+          "status",
+          "shape",
+          "created_at",
+          "finished_at",
+          "todos_done",
+          "todos_total",
+          "tokens",
+          "needs_you",
+          "idle",
+          "goal",
+          "steps"
+        ],
+        "title": "AgentDetail",
+        "type": "object"
+      },
+      "AgentOut": {
+        "properties": {
+          "asked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last side question answered about it",
+            "title": "Asked At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "idle": {
+            "description": "Running but between runs: waiting for its own agents",
+            "title": "Idle",
+            "type": "boolean"
+          },
+          "needs_you": {
+            "description": "It is waiting for the user's approval",
+            "title": "Needs You",
+            "type": "boolean"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "root_id": {
+            "description": "Conversation the user sees: the drawer the agent lives in",
+            "title": "Root Id",
+            "type": "string"
+          },
+          "shape": {
+            "description": "Stable index the client maps to a mascot shape",
+            "title": "Shape",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "todos_done": {
+            "title": "Todos Done",
+            "type": "integer"
+          },
+          "todos_total": {
+            "title": "Todos Total",
+            "type": "integer"
+          },
+          "tokens": {
+            "description": "New (not cached) input plus output tokens",
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "told_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last message its parent sent it",
+            "title": "Told At"
+          },
+          "tool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentTool"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The call in progress, or the latest one"
+          }
+        },
+        "required": [
+          "id",
+          "root_id",
+          "parent_id",
+          "depth",
+          "title",
+          "status",
+          "shape",
+          "created_at",
+          "finished_at",
+          "todos_done",
+          "todos_total",
+          "tokens",
+          "needs_you",
+          "idle"
+        ],
+        "title": "AgentOut",
+        "type": "object"
+      },
+      "AgentStep": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Args",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "tool",
+              "message",
+              "report"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "state": {
+            "enum": [
+              "run",
+              "ok",
+              "err"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "name",
+          "state"
+        ],
+        "title": "AgentStep",
+        "type": "object"
+      },
+      "AgentTool": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Args",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AgentTool",
+        "type": "object"
+      },
       "Answer": {
         "properties": {
           "answer": {
@@ -4911,6 +5261,121 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agents": {
+      "get": {
+        "operationId": "list_agents_api_agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentOut"
+                  },
+                  "title": "Response List Agents Api Agents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Agents running now (and the ones that just finished)"
+      }
+    },
+    "/api/agents/{agent_id}": {
+      "get": {
+        "operationId": "get_agent_api_agents__agent_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "What one agent was asked and what it has done (read only)"
+      }
+    },
+    "/api/agents/{agent_id}/stop": {
+      "post": {
+        "operationId": "stop_api_agents__agent_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Stop an agent and the agents it created"
+      }
+    },
     "/api/approvals": {
       "get": {
         "operationId": "approvals_api_approvals_get",

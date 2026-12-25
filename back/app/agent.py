@@ -326,6 +326,11 @@ async def load_history(s, conv: Conversation, budget: int) -> list[dict]:
         if agent and m.role in ("user", "agent_message"):
             d["pinned"] = True
         hist.append(d)
+    if agent and getattr(conv, "summary", "") and conv.summary_upto_seq:
+        # An agent's system prompt carries no summary, so a later run of it would forget what it did: put the
+        # checkpoint back into the history, where the compacted turns used to be.
+        at = next((i for i, m in enumerate(hist) if (m.get("seq") or 0) > conv.summary_upto_seq), len(hist))
+        hist.insert(at, {"role": "user", "text": _compaction.handoff_text(conv.summary), "compacted": True})
     total = sum(est_tokens(m) for m in hist)
     if total > budget:
         _shrink_old_results(hist)

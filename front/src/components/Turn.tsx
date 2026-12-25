@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { fmtCost } from "@/lib/api";
 import type { Msg, ToolCall } from "@/lib/types";
 import Icon from "./Icons";
@@ -8,6 +8,8 @@ import Decide from "./Decide";
 import Markdown from "./Markdown";
 import { canRemember, kindOf, stateOf, target } from "./steps";
 import ConnectorCard, { cardIds } from "./ConnectorCard";
+import AgentChip, { agentIdOf } from "./agents/AgentChip";
+import { useAgents } from "@/lib/agents";
 import Spinner, { DrawCheck, useElapsed } from "./ui/Spinner";
 
 type Decision = "allow" | "allow_session" | "deny";
@@ -31,17 +33,27 @@ function Trail({ steps, live }: { steps: Step[]; live: boolean }) {
   return (
     <span className="xtrail2" aria-hidden>
       {hidden > 0 && <em>+{hidden}</em>}
-      {shown.map((s, i) => (
-        <motion.i key={s.key} className={"n " + s.state} initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 600, damping: 26, delay: i === shown.length - 1 ? 0 : 0 }}>
-          {s.state === "run" && live ? <Spinner size={18} /> : <Icon n={s.icon} size={11} />}
-        </motion.i>
-      ))}
+      {shown.map((s, i) => {
+        // a step about an agent shows its face; starting one is the face alone
+        const agent = agentIdOf(s.call), born = s.call?.name === "spawn_agent";
+        return (
+          <Fragment key={s.key}>
+            {!(agent && born) && (
+              <motion.i className={"n " + (s.state === "run" && !live ? "" : s.state ?? "")} initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 600, damping: 26, delay: i === shown.length - 1 ? 0 : 0 }}>
+                <Icon n={s.icon} size={11} />
+              </motion.i>
+            )}
+            {agent && <motion.i className="n face" data-agent-chip={born ? agent : undefined} initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 520, damping: 18 }}><AgentChip id={agent} /></motion.i>}
+          </Fragment>
+        );
+      })}
     </span>
   );
 }
 
 function StepRow({ s }: { s: Step }) {
   const [open, setOpen] = useState(false);
+  const { open: showAgent } = useAgents(), agent = agentIdOf(s.call);
   const detail = s.kind === "tool" ? [JSON.stringify(s.call?.args ?? {}, null, 2), s.call?.result != null ? `→ ${s.call.result}` : ""].filter(Boolean).join("\n\n") : s.body ?? "";
   return (
     <li className={"xstep " + s.kind + " " + (s.state ?? "")}>
@@ -49,6 +61,7 @@ function StepRow({ s }: { s: Step }) {
         <span className="lead">{s.state === "run" ? <Spinner size={14} /> : <Icon n={s.icon} size={14} />}{s.state === "err" && <i className="bad" />}</span>
         <span className="tx clip">{s.text}</span>
       </button>
+      {agent && <button className="xopen" onClick={() => showAgent(agent)} aria-label="Open this agent"><AgentChip id={agent} size={20} /><Icon n="panel" size={14} /></button>}
       <AnimatePresence initial={false}>
         {open && <motion.pre initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }}>{detail}</motion.pre>}
       </AnimatePresence>

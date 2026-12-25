@@ -25,6 +25,13 @@ async def _noop(*_a, **_k):
     return None
 
 
+@pytest.fixture(autouse=True)
+def _side_never_wakes(monkeypatch):
+    """A side answer wakes an idle asker (see test_agent_limits). Here the asker is only a row: starting a real run
+    would outlive the test's event loop and hold database locks."""
+    monkeypatch.setattr(side, "runtime", SimpleNamespace(start_run=_noop))
+
+
 def _run_db(fn):
     async def go():
         await engine.dispose(close=False)  # drop connections left by another test's event loop

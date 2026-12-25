@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/api/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agents running now (and the ones that just finished) */
+        get: operations["list_agents_api_agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one agent was asked and what it has done (read only) */
+        get: operations["get_agent_api_agents__agent_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop an agent and the agents it created */
+        post: operations["stop_api_agents__agent_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/approvals": {
         parameters: {
             query?: never;
@@ -1172,6 +1223,170 @@ export interface components {
              * @default
              */
             policy_file?: string;
+        };
+        /** AgentDetail */
+        AgentDetail: {
+            /**
+             * Asked At
+             * @description Last side question answered about it
+             */
+            asked_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Depth */
+            depth: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Goal */
+            goal: string;
+            /** Id */
+            id: string;
+            /**
+             * Idle
+             * @description Running but between runs: waiting for its own agents
+             */
+            idle: boolean;
+            /**
+             * Needs You
+             * @description It is waiting for the user's approval
+             */
+            needs_you: boolean;
+            /** Parent Id */
+            parent_id: string;
+            /**
+             * Root Id
+             * @description Conversation the user sees: the drawer the agent lives in
+             */
+            root_id: string;
+            /**
+             * Shape
+             * @description Stable index the client maps to a mascot shape
+             */
+            shape: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done" | "failed" | "cancelled";
+            /** Steps */
+            steps: components["schemas"]["AgentStep"][];
+            /** Title */
+            title: string;
+            /** Todos Done */
+            todos_done: number;
+            /** Todos Total */
+            todos_total: number;
+            /**
+             * Tokens
+             * @description New (not cached) input plus output tokens
+             */
+            tokens: number;
+            /**
+             * Told At
+             * @description Last message its parent sent it
+             */
+            told_at?: string | null;
+            /** @description The call in progress, or the latest one */
+            tool?: components["schemas"]["AgentTool"] | null;
+        };
+        /** AgentOut */
+        AgentOut: {
+            /**
+             * Asked At
+             * @description Last side question answered about it
+             */
+            asked_at?: string | null;
+            /** Created At */
+            created_at: string;
+            /** Depth */
+            depth: number;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Idle
+             * @description Running but between runs: waiting for its own agents
+             */
+            idle: boolean;
+            /**
+             * Needs You
+             * @description It is waiting for the user's approval
+             */
+            needs_you: boolean;
+            /** Parent Id */
+            parent_id: string;
+            /**
+             * Root Id
+             * @description Conversation the user sees: the drawer the agent lives in
+             */
+            root_id: string;
+            /**
+             * Shape
+             * @description Stable index the client maps to a mascot shape
+             */
+            shape: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done" | "failed" | "cancelled";
+            /** Title */
+            title: string;
+            /** Todos Done */
+            todos_done: number;
+            /** Todos Total */
+            todos_total: number;
+            /**
+             * Tokens
+             * @description New (not cached) input plus output tokens
+             */
+            tokens: number;
+            /**
+             * Told At
+             * @description Last message its parent sent it
+             */
+            told_at?: string | null;
+            /** @description The call in progress, or the latest one */
+            tool?: components["schemas"]["AgentTool"] | null;
+        };
+        /** AgentStep */
+        AgentStep: {
+            /**
+             * Args
+             * @default {}
+             */
+            args?: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "tool" | "message" | "report";
+            /** Name */
+            name: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "run" | "ok" | "err";
+            /** Text */
+            text: string;
+        };
+        /** AgentTool */
+        AgentTool: {
+            /**
+             * Args
+             * @default {}
+             */
+            args?: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
         };
         /** Answer */
         Answer: {
@@ -3280,6 +3495,88 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_agents_api_agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentOut"][];
+                };
+            };
+        };
+    };
+    get_agent_api_agents__agent_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_api_agents__agent_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     approvals_api_approvals_get: {
         parameters: {
             query?: never;

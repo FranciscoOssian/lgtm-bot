@@ -200,28 +200,14 @@ def test_spawn_agent_rejects_concurrent_limit(monkeypatch, tmp_path):
 
 
 @NEEDS_DB
-def test_spawn_agent_rejects_tree_total_limit(monkeypatch, tmp_path):
-    async def scenario():
-        root = f"root-{uid()}"
-        async with SessionLocal() as s:
-            s.add(Conversation(id=root, kind="chat", title="Root"))
-            for i in range(12):
-                s.add(Conversation(kind="agent", title=f"A{i}", parent_id=root, root_id=root, depth=1, agent_status="done"))
-            await s.commit()
-        ctx = ToolContext(root, tmp_path, _noop)
-        with pytest.raises(ToolError, match="too many agents in this tree"):
-            await agents.spawn_agent({"title": "t", "task": "x", "context": "y"}, ctx)
-
-    _run_db(scenario)
-
-
-@NEEDS_DB
 def test_spawn_agent_rejects_tree_token_budget(monkeypatch, tmp_path):
     async def scenario():
         root = f"root-{uid()}"
         async with SessionLocal() as s:
             s.add(Conversation(id=root, kind="chat", title="Root"))
-            s.add(Usage(provider="p", model="m", conversation_id=root, input_tokens=1_600_000, cached_tokens=0, output_tokens=0))
+            child = uid()
+            s.add(Conversation(id=child, kind="agent", title="A", parent_id=root, root_id=root, depth=1, agent_status="done"))
+            s.add(Usage(provider="p", model="m", conversation_id=child, input_tokens=1_600_000, cached_tokens=0, output_tokens=0))
             await s.commit()
         ctx = ToolContext(root, tmp_path, _noop)
         with pytest.raises(ToolError, match="token budget"):

@@ -6,7 +6,10 @@ import { useId, useMemo } from "react";
  *  idle = floats and blinks · working = wobbles, eyes dart back and forth · waiting = wide eyes, small hop (needs you) · paused = eyes closed, still, desaturated.
  *  Shapes are generated from polar curves (original geometry). */
 export type DotsState = "idle" | "working" | "waiting" | "paused";
-export type DotsShape = "flower" | "scallop" | "squircle" | "pebble";
+export type DotsShape = "flower" | "scallop" | "squircle" | "pebble" | "clover" | "star";
+/** Faces for background agents, in order; "flower" stays the main agent's own. */
+export const AGENT_SHAPES: DotsShape[] = ["squircle", "clover", "scallop", "star", "pebble"];
+export const agentShape = (index: number) => AGENT_SHAPES[index % AGENT_SHAPES.length];
 
 function path(shape: DotsShape): string {
   const pts: string[] = [], N = 160;
@@ -15,8 +18,9 @@ function path(shape: DotsShape): string {
     let r: number, x: number, y: number;
     if (shape === "squircle") { const c = Math.cos(t), s = Math.sin(t); r = 1 / Math.pow(Math.pow(Math.abs(c), 4) + Math.pow(Math.abs(s), 4), 0.25); x = 38 * r * c; y = 38 * r * s; }
     else {
-      r = shape === "flower" ? 1 + 0.13 * Math.cos(5 * t) : shape === "scallop" ? 1 + 0.05 * Math.cos(9 * t) : 1 + 0.05 * Math.cos(2 * t + 1) + 0.04 * Math.cos(3 * t);
-      const R = shape === "flower" ? 35 : 38; x = R * r * Math.cos(t); y = R * r * Math.sin(t);
+      r = shape === "flower" ? 1 + 0.13 * Math.cos(5 * t) : shape === "scallop" ? 1 + 0.05 * Math.cos(9 * t) : shape === "clover" ? 1 + 0.17 * Math.cos(3 * t - (Math.PI * 3) / 2)
+        : shape === "star" ? 1 + 0.1 * Math.cos(4 * t) : 1 + 0.05 * Math.cos(2 * t + 1) + 0.04 * Math.cos(3 * t);
+      const R = shape === "flower" || shape === "star" ? 35 : shape === "clover" ? 34 : 38; x = R * r * Math.cos(t); y = R * r * Math.sin(t);
     }
     pts.push(`${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`);
   }

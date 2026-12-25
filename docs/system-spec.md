@@ -169,6 +169,12 @@ The execution loop must have configurable limits for iterations, time, and token
 
 The model must not be allowed to execute arbitrary tools without runtime validation.
 
+### 4.4 Background agents
+The orchestrator can start agents (`spawn_agent`, depth 2 by default). Only running agents count against
+`max_concurrent_agents`; `agent_tree_token_budget` applies per user message. The user never talks to an agent:
+`GET /api/agents` and `GET /api/agents/{id}` expose status, task and steps for display, and
+`POST /api/agents/{id}/stop` cancels an agent and its descendants (decisions D-122 to D-125).
+
 ## 5. Context Engineering and Token Optimization
 
 Token efficiency is a first-class system requirement.

@@ -98,7 +98,16 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
   as events, embedding usage has no `conversation_id`, and provider retries / time-to-first-token are not logged, so
   a slow run can be narrowed to a call but not fully attributed from stored data alone.
 
+- **Agent drawer (phase 5)**: covered by back-end tests, the browser smoke (mock API) and one manual run of the real
+  back-end with a scripted fake model. Not verified: a real model provider, a physical phone, two levels of agents
+  end to end. The client polls `GET /api/agents` (1.5 s with agents on screen, 5 s otherwise); there is no push stream.
+
 ## Backlog (ideas, not decided)
+
+- **Plan ring stays amber**: a finished plan keeps the "Progress and files" ring filled. The owner wants a completed
+  plan to go away after a while.
+- **Main chat context**: it is permanent and deserves its own compaction policy (today it uses the same
+  checkpoint as any channel). The API also sends every message on each load; the client only limits what it renders.
 Ideas raised but not decided or scheduled: migrate the remaining legacy-CSS screens/forms to Tailwind + shadcn
 primitives (Button, Input, Select, Dialog replacing `confirm()`, Tabs); per-agent shape choice; richer motion for
 task completion; i18n (pt-BR); landing page; login for multi-user/remote exposure; classify

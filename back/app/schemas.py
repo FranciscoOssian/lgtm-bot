@@ -560,6 +560,45 @@ class OAuthFinishIn(BaseModel):
 
 
 # ----------------------------------------------------------------- home / inbox / files
+class AgentTool(BaseModel):
+    name: str
+    args: dict[str, Any] = {}
+
+
+class AgentOut(BaseModel):
+    id: str
+    root_id: str = Field(description="Conversation the user sees: the drawer the agent lives in")
+    parent_id: str
+    depth: int
+    title: str
+    status: Literal["running", "done", "failed", "cancelled"]
+    shape: int = Field(description="Stable index the client maps to a mascot shape")
+    created_at: str
+    finished_at: str | None
+    tool: AgentTool | None = Field(None, description="The call in progress, or the latest one")
+    todos_done: int
+    todos_total: int
+    tokens: int = Field(description="New (not cached) input plus output tokens")
+    needs_you: bool = Field(description="It is waiting for the user's approval")
+    idle: bool = Field(description="Running but between runs: waiting for its own agents")
+    told_at: str | None = Field(None, description="Last message its parent sent it")
+    asked_at: str | None = Field(None, description="Last side question answered about it")
+
+
+class AgentStep(BaseModel):
+    id: str
+    kind: Literal["tool", "message", "report"]
+    text: str
+    name: str | None
+    args: dict[str, Any] = {}
+    state: Literal["run", "ok", "err"]
+
+
+class AgentDetail(AgentOut):
+    goal: str
+    steps: list[AgentStep]
+
+
 class PendingApproval(BaseModel):
     id: str = Field(description="call id; use with POST /runs/{run_id}/approvals/{id}")
     run_id: str

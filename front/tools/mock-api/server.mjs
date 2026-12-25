@@ -23,6 +23,7 @@ const REGISTRY = [
   E("linear", "Linear", "tasks", "Issues, projects and cycles", HTTP("https://mcp.linear.app/mcp", { auth: "oauth" })),
   E("git-tools", "Git Tools", "dev", "Hosted git helper", HTTP("https://git.example.com/mcp"), { official: false, pub: "Acme" }),
 ];
+import { agentRoutes, spawnRun } from "./agents.mjs";
 const CATS = { files: "Files & docs", notes: "Notes & knowledge", design: "Design", tasks: "Tasks & projects", dev: "Developer", web: "Web & search", docs: "Reference docs", other: "Other" };
 const COMPOSIO = [
   { integration_key: "notion", name: "Notion", tagline: "Search and edit your Notion pages", description: "Pages, databases and search in Notion.", icon: "/icons/maskable-512.png", category: "notes", publisher: "Notion", official: false, provider: "composio", provider_ref: "notion", connection_provider: "composio", auth_kind: "composio_link", signin: true, tools_count: 17 },
@@ -30,7 +31,7 @@ const COMPOSIO = [
 ];
 const POPULAR = ["google-drive", "notion", "github", "fetch", "deepwiki", "playwright"];
 const state = {
-  cardRuns: {},
+  cardRuns: {}, agentRuns: {}, agents: [],
   registryUrl: "https://gist.githubusercontent.com/demo/raw/registry.json",
   convs: [{ id: CH, kind: "channel", title: "Job search", pinned: false, model_config_id: null, updated_at: now(), todos: [] }],
   messages: { [MAIN]: [], [CH]: [
@@ -107,6 +108,7 @@ const toneWav = (secs = 0.5) => { const sr = 16000, n = Math.floor(sr * secs), b
   for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 220 * i) / sr) * 8000 * Math.sin((Math.PI * i) / n)), 44 + i * 2); return b; };
 const routes = [
   ["GET", /^\/api\/home$/, () => home()],
+  ...agentRoutes(state, { now }),
   ["GET", /^\/api\/approvals$/, () => state.approvals ?? [{ id: "t9", run_id: "r9", conversation_id: "ch-2", name: "bash", args: "ls -la", title: "Job search", ts: Date.now() / 1000, unattended: true, where: "/c/ch-2" }]],
   ["GET", /^\/api\/conversations$/, () => state.convs],
   ["GET", /^\/__mock\/state$/, () => ({ drafts: Object.keys(state.drafts).length, deletedDrafts: state.deletedDrafts ?? 0, convs: state.convs.length, cancels: state.cancels ?? [], tts: state.tts ?? [], approvalCalls: state.approvalCalls ?? [] })],
@@ -120,7 +122,7 @@ const routes = [
     (state.messages[cid] ??= []).push({ id: "u" + Date.now(), role: "user", text: b.text, reasoning: "", tool_calls: [], attachments: [], created_at: now() });
     if (state.activeRuns[cid] && state.runs[state.activeRuns[cid]] === cid) return { run_id: state.activeRuns[cid], conversation_id: cid };
     const rid = "run-" + Date.now(); state.runs[rid] = cid; state.activeRuns[cid] = rid;
-    if (b.mode === "call") state.callRuns[rid] = b.text; else if (/approve/i.test(b.text)) state.askRuns[rid] = true; else if (/notion/i.test(b.text) && !/connected/i.test(b.text)) state.cardRuns[rid] = true; else if (/split tool/i.test(b.text)) state.splitRuns[rid] = true;
+    if (b.mode === "call") state.callRuns[rid] = b.text; else if (/approve/i.test(b.text)) state.askRuns[rid] = true; else if (/notion/i.test(b.text) && !/connected/i.test(b.text)) state.cardRuns[rid] = true; else if (/split tool/i.test(b.text)) state.splitRuns[rid] = true; else if (/spawn agents/i.test(b.text)) state.agentRuns[rid] = true;
     return { run_id: rid, conversation_id: cid }; }],
   ["GET", /^\/api\/config\/rules$/, () => state.rules],
   ["PUT", /^\/api\/config\/rules$/, async (m, req) => (state.rules = await readBody(req))],
@@ -268,6 +270,7 @@ const routes = [
         { id: mid + "b", role: "assistant", text: dt.reply, reasoning: "", tool_calls: [], attachments: [], created_at: now(), model: state.models[0].label, usage: { input: 320, output: 10, cached: 0, cost: 0, duration_ms: 80 } });
       return "STREAM";
     }
+    if (state.agentRuns[m[1]]) { delete state.agentRuns[m[1]]; const cid = state.runs[m[1]] ?? MAIN; return spawnRun(state, { res, sse, cid, rid: m[1], now, clearActive }); }
     if (state.splitRuns[m[1]]) { // a tool-only round, then the queued user message, then the answer (split turn)
       delete state.splitRuns[m[1]];
       const cid = state.runs[m[1]] ?? MAIN, mid = "p" + Date.now(), call = { id: "cs" + mid, name: "list_dir", args: { path: "." } };

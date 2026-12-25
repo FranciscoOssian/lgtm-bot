@@ -256,7 +256,7 @@
 .xtrail2 .n.ok{color:var(--text)}
 .xtrail2 .n.err{background:color-mix(in srgb,var(--err) 22%,var(--panel2));color:var(--err)}
 .xtrail2 .n.wait{background:var(--accent);color:#1a1a18;animation:xpulse 1.4s ease-in-out infinite}
-.xtrail2 .n.run{background:none;color:var(--text)}
+.xtrail2 .n.run{color:var(--accent);animation:xpulse 1.4s ease-in-out infinite}
 @keyframes xpulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 60%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
 .xsteps{list-style:none;margin:0;padding:0 8px 8px;display:flex;flex-direction:column}
 .xstep>button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 6px;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
@@ -420,3 +420,65 @@
 .xpill.inpip{justify-content:flex-start;gap:8px;padding:8px 12px}
 .xpill.inpip .mid{display:none}.xpill.inpip .asks,.xpill.inpip .r{margin-left:0}.xpill.inpip .face{margin-right:auto}
 .xcall-face{cursor:pointer}
+
+/* ---- background agents: the drawer under a chat, the jump into it, and the read-only window ---- */
+.xhome .xtree{max-height:36vh;overflow-y:auto;scrollbar-width:thin}
+.xhome .navlink{min-width:0}
+.conv.busy{padding-right:2px}.conv .x+.xtoggle{margin-left:2px}
+.xtoggle{display:inline-flex;align-items:center;gap:4px;flex:none;min-width:30px;height:30px;padding:0 5px;border:0;border-radius:8px;background:none;color:var(--muted);cursor:pointer;justify-content:flex-end}
+.xtoggle em{font-style:normal;font-size:12px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.xtoggle.need .xfaces{border-radius:999px;box-shadow:0 0 0 2px var(--accent);animation:xpulse 1.4s ease-in-out infinite}
+.xfaces{display:flex;align-items:center;padding:0 2px}.xfaces>span{display:grid}.xfaces>span+span{margin-left:-4px}
+.xtree{overflow:hidden;flex:none}
+.xtree-body{position:relative;margin-top:2px}
+.xtree ul{list-style:none;margin:0;padding:0}
+.xtree-wires{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:1}
+.xtree-wires .wire{fill:none;stroke:var(--line);stroke-width:1.6}
+.xpulse-head{fill:#fff;stroke:var(--accent);stroke-width:1.5}.xpulse-tail{fill:var(--accent)}
+.xtree-foot{padding:2px 0 6px 28px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.xag{position:relative;display:flex;align-items:center;overflow:visible}
+.xag-hit{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:40px;padding:0 44px 0 0;border:0;border-radius:10px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:background .3s}
+.xag:hover .xag-hit,.xag.sel .xag-hit{background:var(--panel2)}
+.xag.loud .xag-hit{background:var(--accentbg)}
+.xag-face{position:relative;display:grid;place-items:center;width:30px;height:30px;flex:none;z-index:2}
+.xag-face>span svg{display:block}
+.xag-ring{position:absolute;inset:-2px;width:34px;height:34px;transform:rotate(-90deg)}
+.xag-ring circle{fill:none;stroke:color-mix(in srgb,var(--text) 10%,transparent);stroke-width:2}.xag-ring circle.done{stroke:var(--accent);stroke-linecap:round}
+.xag-halo{position:absolute;inset:0;border-radius:50%;border:1.5px solid var(--accent);animation:pulse 1.4s ease-out infinite}
+.xag-z{position:absolute;right:2px;top:2px;font-size:10px;font-weight:700;color:var(--muted)}
+.xag-tx{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.xag-tx b{font-size:13px;font-weight:600}.xag.over b{color:var(--muted)}
+.xag-now{display:block;height:16px;overflow:hidden;font-size:11.5px;color:var(--muted);position:relative}
+.xag-now>span{display:block;width:100%;line-height:16px}.xag-now .ic{display:inline-block;width:11px;height:11px;vertical-align:-1px;margin-right:2px}
+.xag-now.signal{color:var(--accent)}.xag-now.ok,.xag-end.ok{color:var(--ok)}.xag-now.err,.xag-end.err{color:var(--err)}
+:root:not([data-theme="dark"]) .xag-now.signal{color:var(--link)}
+.xag-end{position:absolute;right:8px;top:0;bottom:0;display:flex;align-items:center;color:var(--muted)}
+.xag-end time{font-size:11px;font-variant-numeric:tabular-nums}
+.xag-stop{display:none;place-items:center;width:24px;height:24px;border:0;border-radius:50%;background:color-mix(in srgb,var(--err) 20%,var(--panel2));color:var(--err);cursor:pointer;padding:0}
+@media (hover:hover){.xag:hover .xag-end time{display:none}.xag:hover .xag-stop{display:grid}}
+.xag-stop:focus-visible{display:grid}
+.xflight{position:fixed;left:0;top:0;width:48px;height:48px;z-index:200;pointer-events:none;opacity:0;filter:drop-shadow(0 8px 14px rgba(0,0,0,.35))}
+.xflight svg{display:block}
+.xtrail2 .n.face{background:none;width:22px;height:22px}.xtrail2 .n.face svg{display:block}
+.xstep{position:relative}.xstep>button.xopen{width:auto;min-height:0;position:absolute;right:6px;top:4px;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:0;border-radius:8px;background:var(--panel2);color:var(--muted);cursor:pointer}
+.xstep>button.xopen:hover{color:var(--text)}.xstep:has(.xopen)>button:first-child{padding-right:76px}
+.xap{flex:none;overflow:hidden;background:var(--side);border-left:1px solid var(--line);min-height:0;display:flex;flex-direction:column}
+.xap-in{width:340px;height:100%;display:flex;flex-direction:column;min-height:0}
+.xap-head{display:flex;align-items:center;gap:12px;padding:16px 12px 8px 18px}.xap-head>svg{flex:none}
+.xap-head b{display:block;font-size:16px;font-weight:650}.xap-head span{font-size:12px;color:var(--muted)}.xap-head .grow{min-width:0}
+.xap-body{flex:1;min-height:0;overflow:auto;padding:4px 18px 16px}
+.xap-body h4{margin:16px 0 6px;font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.xap-goal{margin:0;font-size:13.5px;white-space:pre-wrap;word-break:break-word;max-height:30vh;overflow:auto}
+.xap-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.xap-steps li{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 10px;border-radius:10px;background:var(--card);font-size:12.5px}
+.xap-steps .lead{display:grid;place-items:center;width:18px;flex:none;color:var(--muted)}
+.xap-steps li.message{background:var(--accentbg)}.xap-steps li.message .lead{color:var(--accent)}
+.xap-steps li.err{color:var(--err)}.xap-steps li.err .lead{color:var(--err)}
+.xap-steps li.report{align-items:flex-start}.xap-steps li.report .tx{white-space:pre-wrap;word-break:break-word}
+.xap-steps li.empty{color:var(--muted);background:none}
+.xap-stop{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 18px calc(16px + env(safe-area-inset-bottom));min-height:40px;border:0;border-radius:999px;background:var(--panel2);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.xap-stop .ic{color:var(--err)}
+.xap-wrap{position:fixed;inset:0;z-index:60}.xap-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.xap.sheet{position:absolute;left:0;right:0;bottom:0;height:78dvh;border-left:0;border-radius:22px 22px 0 0;box-shadow:var(--shadow)}
+@media (max-width:800px){.xag-hit{height:44px}}
+@media (prefers-reduced-motion:reduce){.xag-halo,.xtoggle.need .xfaces{animation:none}}

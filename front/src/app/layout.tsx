@@ -5,6 +5,7 @@ import type { Metadata, Viewport } from "next";
 import PwaRegister from "@/components/PwaRegister";
 import Shell from "@/components/Shell";
 import { AppStateProvider } from "@/lib/app-state";
+import { AgentsProvider } from "@/lib/agents";
 import CallHost from "@/lib/call/CallHost";
 
 export const metadata: Metadata = {
@@ -22,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" suppressHydrationWarning className={GeistSans.variable}>
       <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head>
-      <body><PwaRegister /><AppStateProvider><Shell><CallHost>{children}</CallHost></Shell></AppStateProvider></body>
+      <body><PwaRegister /><AppStateProvider><AgentsProvider><Shell><CallHost>{children}</CallHost></Shell></AgentsProvider></AppStateProvider></body>
     </html>
   );
 }
