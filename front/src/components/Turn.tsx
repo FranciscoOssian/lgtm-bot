@@ -72,7 +72,7 @@ function StepRow({ s }: { s: Step }) {
 /** What needs you, outside every fold: scrolls itself into view, then the shared decision card. */
 function Ask({ call, onApprove }: { call: ToolCall; onApprove: (id: string, d: Decision) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const t = setTimeout(() => ref.current?.scrollIntoView({ block: "end", behavior: "smooth" }), 80); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 80); return () => clearTimeout(t); }, []);
   const k = kindOf(call), isCmd = call.name === "bash";
   return <div ref={ref} style={{ scrollMarginBottom: 16 }}><Decide icon={k.icon} verb={k.verb} target={isCmd ? undefined : target(call)} cmd={isCmd ? String((call.args as { command?: string }).command ?? "") : undefined} sub={call.reason || undefined} session={canRemember(call)} onDecide={(d) => onApprove(call.id, d)} /></div>;
 }

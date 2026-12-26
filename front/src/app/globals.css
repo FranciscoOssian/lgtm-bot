@@ -23,7 +23,7 @@
   --accent:#f5c04a;--accentbg:#3a3014;--accent2:#ececea;--on-ink:#1a1a18;--link:#f5c04a;
   --ok:#6fbf92;--err:#ef7b70;--warn:#f5c04a;--warnbg:#3a3014;
   --shadow:0 1px 2px rgba(0,0,0,.35),0 6px 20px rgba(0,0,0,.3);--shadow-up:0 -10px 40px rgba(0,0,0,.55);--glass:rgba(28,28,27,.8);color-scheme:dark}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{height:100%;margin:0}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{background:var(--bg);color:var(--text);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased;overscroll-behavior-y:none}
 h1,h2,h3{font-weight:600;letter-spacing:-.02em;margin:0}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
@@ -40,7 +40,7 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-s
 .row{display:flex;gap:8px;align-items:center}.row.wrap{flex-wrap:wrap}.row.between{justify-content:space-between}
 .stack{display:flex;flex-direction:column;gap:12px}
 .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.app{display:flex;height:100vh;height:100dvh}
+.app{display:flex;height:100%}
 
 /* sidebar (desktop) / drawer (mobile) */
 .side{width:var(--side-w);flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 12px;gap:4px;min-height:0;transition:margin .2s}
@@ -61,7 +61,7 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-s
 .conv:hover,.conv.active{background:var(--panel2)}.conv .x{opacity:0;background:none;border:0;color:var(--muted);cursor:pointer;padding:6px}.conv:hover .x{opacity:1}
 .sidefoot{display:flex;gap:6px;align-items:center;border-top:1px solid var(--line);padding-top:8px;margin-top:4px}
 .scrim{display:none}
-.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;overflow:auto;position:relative}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;overflow:auto;position:relative}.main.nobar{overflow:hidden}
 .floatbtn{position:fixed;top:12px;left:12px;z-index:30;background:var(--panel);border:1px solid var(--line);border-radius:10px;width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:var(--shadow)}
 
 /* controls */
@@ -89,7 +89,7 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-s
 .chat{display:flex;height:100%;min-height:0}.chatcol{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 .chathead{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px 8px 20px;flex:none}
 .chathead .title{font-size:15px;font-weight:600}
-.scroll{flex:1;overflow:auto;min-height:0;-webkit-overflow-scrolling:touch}.thread{max-width:760px;margin:0 auto;padding:10px 22px;width:100%}
+.scroll{flex:1;overflow:auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.thread{max-width:760px;margin:0 auto;padding:10px 22px;width:100%}
 .hero{text-align:center;padding:12vh 0 10px}.hero h1{font-size:30px;margin:14px 0 6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:18px}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;color:var(--text);font-size:13.5px;min-height:36px}.chip:hover{border-color:var(--accent)}
