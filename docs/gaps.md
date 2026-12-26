@@ -102,6 +102,9 @@ keeps what is true **now**. Update it when a gap closes or a new one appears.
   back-end with a scripted fake model. Not verified: a real model provider, a physical phone, two levels of agents
   end to end. The client polls `GET /api/agents` (1.5 s with agents on screen, 5 s otherwise); there is no push stream.
 
+- **Mobile chat page scrolling**: fixed by locking the page height (`html,body` do not scroll). Checked in the
+  browser smoke and confirmed on a physical phone.
+
 ## Backlog (ideas, not decided)
 
 - **Plan ring stays amber**: a finished plan keeps the "Progress and files" ring filled. The owner wants a completed

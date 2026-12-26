@@ -150,6 +150,16 @@ for (const [name, vp, mobile] of [["desktop", { width: 1280, height: 800 }, fals
         const after = await page.locator(".umsg").count(); if (after <= before) fail(`${name}: scrolling up did not bring older messages (${before} -> ${after})`);
         await seed({ reset: "ch-1" });
       }
+      // the chat page never moves as a whole: header on top, composer fully on screen
+      {
+        await page.goto(BASE + "/c/ch-1", { waitUntil: "networkidle" });
+        const f = await page.evaluate(() => ({
+          root: getComputedStyle(document.documentElement).overflow, main: getComputedStyle(document.querySelector(".main")).overflow,
+          extra: document.scrollingElement.scrollHeight - innerHeight,
+          top: document.querySelector(".chathead").getBoundingClientRect().top, bottom: document.querySelector(".composer").getBoundingClientRect().bottom, h: innerHeight,
+        }));
+        if (f.root !== "hidden" || f.main !== "hidden" || f.extra > 0 || f.top < 0 || f.bottom > f.h) fail(`${name}: the chat page can move (${JSON.stringify(f)})`);
+      }
       // hit-test: composer send button must be the topmost element at its centre
       const hit = await page.evaluate(() => { const b = document.querySelector("button[aria-label=Send]"); if (!b) return true; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(e); });
       if (!hit) fail(`${name}: send button is covered by another element`);
