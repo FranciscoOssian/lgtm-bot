@@ -13,11 +13,12 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   if (path.some((p) => p === ".." || p === ".")) return new Response("bad path", { status: 400 });
   const url = `${BACKEND}/api/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
   const hasBody = !["GET", "HEAD"].includes(req.method);
+  const workspace = req.cookies.get("workspace")?.value; // chosen in the app; absent = the first Workspace
   let upstream: Response;
   try {
     upstream = await fetch(url, {
       method: req.method,
-      headers: { "X-API-Key": KEY, "Content-Type": req.headers.get("content-type") ?? "application/json" },
+      headers: { "X-API-Key": KEY, "Content-Type": req.headers.get("content-type") ?? "application/json", ...(workspace ? { "X-Workspace-Id": workspace } : {}) },
       body: hasBody ? await req.arrayBuffer() : undefined,
       signal: req.signal,
       cache: "no-store",

@@ -13,7 +13,8 @@ from sqlalchemy import select
 from . import webpush
 from .config import get_settings
 from .db import SessionLocal
-from .models import PushSubscription
+from .models import PushSubscription, Workspace
+from .workspace import current
 
 log = logging.getLogger("push")
 _running: set[asyncio.Task] = set()  # asyncio only holds weak references to tasks; without this a push can be collected before it is sent
@@ -60,16 +61,30 @@ def push_notification(title: str, body: str = "", link: str | None = None, tag: 
     """Queue a push for a notification that was just stored. Safe to call from anywhere (fire and forget)."""
     payload = {"title": title[:120], "body": (body or "")[:300], "link": link or "/", "tag": tag or "notification"}
     try:
-        task = asyncio.get_running_loop().create_task(_send(payload))
+        task = asyncio.get_running_loop().create_task(_send(payload, current()))
         _running.add(task)
         task.add_done_callback(_running.discard)
     except RuntimeError:  # no event loop (scripts/tests): skip
         pass
 
 
-async def _send(payload: dict) -> None:
+async def _for_workspace(payload: dict, ws_id: str) -> dict:
+    """With more than one Workspace, say which one it came from and let the app open the link there."""
     try:
-        await notify_devices(payload)
+        async with SessionLocal() as s:
+            names = dict((await s.execute(select(Workspace.id, Workspace.name))).all())
+    except Exception:  # noqa: BLE001 - a label must never stop the push
+        return payload
+    if len(names) < 2:
+        return payload
+    link = payload["link"]
+    return {**payload, "title": f"[{names.get(ws_id, ws_id)}] {payload['title']}"[:120],
+            "link": f"{link}{'&' if '?' in link else '?'}ws={ws_id}", "tag": f"{ws_id}:{payload['tag']}"}
+
+
+async def _send(payload: dict, ws_id: str) -> None:
+    try:
+        await notify_devices(await _for_workspace(payload, ws_id))
     except Exception as e:  # noqa: BLE001 - a push failure must never break the caller
         log.warning("push notification failed: %s", e)
 

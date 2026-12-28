@@ -15,6 +15,7 @@ from ..integrations import service as integrations
 from ..memory import save_memory, search_memory
 from ..models import Conversation, Memory, Message, Task
 from ..schedule import compute_next
+from ..workspace import get_scoped, scoped
 from .agents import list_agents, send_message, spawn_agent, stop_agent
 from .base import Tool, ToolContext, ToolError, obj, truncate
 
@@ -252,7 +253,7 @@ async def t_save_memory(a, ctx):
 
 async def t_update_memory(a, ctx):
     async with SessionLocal() as s:
-        m = await s.get(Memory, a["id"])
+        m = await get_scoped(s, Memory, a["id"])
         if not m:
             raise ToolError("memory not found")
         m.text = a["text"][:2000]
@@ -263,7 +264,7 @@ async def t_update_memory(a, ctx):
 
 async def t_invalidate_memory(a, ctx):
     async with SessionLocal() as s:
-        m = await s.get(Memory, a["id"])
+        m = await get_scoped(s, Memory, a["id"])
         if not m:
             raise ToolError("memory not found")
         m.invalidated_at = datetime.now(timezone.utc)
@@ -277,7 +278,7 @@ async def t_search_conversations(a, ctx):
         tsv = func.to_tsvector("simple", Message.text)
         tsq = func.websearch_to_tsquery("simple", q)
         rows = (await s.execute(select(Message, Conversation.title).join(Conversation, Conversation.id == Message.conversation_id)
-                                .where(tsv.op("@@")(tsq), Conversation.kind == "chat", Message.conversation_id != ctx.conversation_id)
+                                .where(tsv.op("@@")(tsq), Conversation.kind == "chat", scoped(Conversation), Message.conversation_id != ctx.conversation_id)
                                 .order_by(func.ts_rank_cd(tsv, tsq).desc()).limit(min(int(a.get("limit", 6)), 15)))).all()
     return "\n".join(f"[{m.created_at:%Y-%m-%d}] «{t}» {m.role}: {m.text[:300]}" for m, t in rows) or "no matches in other conversations"
 
@@ -318,13 +319,13 @@ def _task_line(t) -> str:
 async def list_tasks(a, ctx):
     from sqlalchemy import select as _sel
     async with SessionLocal() as s:
-        rows = (await s.execute(_sel(Task).order_by(Task.created_at.desc()).limit(50))).scalars().all()
+        rows = (await s.execute(_sel(Task).where(scoped(Task)).order_by(Task.created_at.desc()).limit(50))).scalars().all()
     return "\n".join(_task_line(t) for t in rows) or "no tasks yet"
 
 
 async def update_task(a, ctx):
     async with SessionLocal() as s:
-        t = await s.get(Task, a["id"])
+        t = await get_scoped(s, Task, a["id"])
         if not t:
             raise ToolError("no task with that id; call list_tasks first")
         for k in ("title", "prompt", "trigger_type", "cron", "interval_seconds", "enabled"):
@@ -349,7 +350,7 @@ async def update_task(a, ctx):
 
 async def delete_task(a, ctx):
     async with SessionLocal() as s:
-        t = await s.get(Task, a["id"])
+        t = await get_scoped(s, Task, a["id"])
         if not t:
             raise ToolError("no task with that id; call list_tasks first")
         title = t.title
@@ -371,7 +372,7 @@ async def follow_up(a, ctx):
     if not 5 <= mins <= 7 * 24 * 60:
         raise ToolError("in_minutes must be between 5 and 10080")
     async with SessionLocal() as s:
-        pending = (await s.execute(select(func.count()).select_from(Task).where(Task.title.like("Follow-up:%"), Task.enabled.is_(True), Task.status == "pending"))).scalar() or 0
+        pending = (await s.execute(select(func.count()).select_from(Task).where(scoped(Task), Task.title.like("Follow-up:%"), Task.enabled.is_(True), Task.status == "pending"))).scalar() or 0
         if pending >= 10:
             raise ToolError("too many pending follow-ups (10)")
         t = Task(title=f"Follow-up: {a['note'][:80]}", trigger_type="once", run_at=datetime.now(timezone.utc) + timedelta(minutes=mins), deliver="main",

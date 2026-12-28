@@ -60,6 +60,7 @@ from ..schemas import (
 )
 from ..security import encrypt_json, mint_ticket
 from ..tools import mcp_client
+from ..workspace import DEFAULT, current, get_scoped, scoped
 
 r = APIRouter()
 
@@ -81,9 +82,9 @@ async def list_memories(q: str | None = None, mode: Literal["hybrid", "keyword",
     if q:
         hits = await search_memory(s, q, mode, 30, kind)
         ids = [h["id"] for h in hits]
-        by_id = {m.id: m for m in (await s.execute(select(Memory).where(Memory.id.in_(ids)))).scalars()} if ids else {}
+        by_id = {m.id: m for m in (await s.execute(select(Memory).where(scoped(Memory), Memory.id.in_(ids)))).scalars()} if ids else {}
         return [mem_out(by_id[h["id"]]) | {"score": h["score"]} for h in hits if h["id"] in by_id]
-    stmt = select(Memory).order_by(Memory.updated_at.desc()).limit(300)
+    stmt = select(Memory).where(scoped(Memory)).order_by(Memory.updated_at.desc()).limit(300)
     if not include_invalid:
         stmt = stmt.where(Memory.invalidated_at.is_(None))
     if kind:
@@ -99,7 +100,7 @@ async def create_memory(b: MemIn, s: AsyncSession = Depends(get_session)):
 
 @r.put("/memories/{mid}", response_model=MemoryOut)
 async def edit_memory(mid: str, b: MemIn, s: AsyncSession = Depends(get_session)):
-    m = await s.get(Memory, mid)
+    m = await get_scoped(s, Memory, mid)
     if not m:
         raise HTTPException(404)
     m.text, m.kind, m.project, m.embedding, m.embedding_model, m.invalidated_at = b.text, b.kind, b.project, None, None, None
@@ -109,7 +110,7 @@ async def edit_memory(mid: str, b: MemIn, s: AsyncSession = Depends(get_session)
 
 @r.delete("/memories/{mid}", response_model=Ok)
 async def delete_memory(mid: str, s: AsyncSession = Depends(get_session)):
-    m = await s.get(Memory, mid)
+    m = await get_scoped(s, Memory, mid)
     if m:
         await s.delete(m)
         await s.commit()
@@ -159,7 +160,7 @@ def _apply(t: Task, b: TaskIn) -> None:
 
 @r.get("/tasks", response_model=list[TaskOut])
 async def list_tasks(s: AsyncSession = Depends(get_session)):
-    return [task_out(t) for t in (await s.execute(select(Task).order_by(Task.created_at.desc()))).scalars()]
+    return [task_out(t) for t in (await s.execute(select(Task).where(scoped(Task)).order_by(Task.created_at.desc()))).scalars()]
 
 
 @r.post("/tasks", response_model=TaskOut)
@@ -173,7 +174,7 @@ async def create_task(b: TaskIn, s: AsyncSession = Depends(get_session)):
 
 @r.put("/tasks/{tid}", response_model=TaskOut)
 async def update_task(tid: str, b: TaskIn, s: AsyncSession = Depends(get_session)):
-    t = await s.get(Task, tid)
+    t = await get_scoped(s, Task, tid)
     if not t:
         raise HTTPException(404)
     _apply(t, b)
@@ -187,7 +188,7 @@ async def update_task(tid: str, b: TaskIn, s: AsyncSession = Depends(get_session
 
 @r.delete("/tasks/{tid}", response_model=Ok)
 async def delete_task(tid: str, s: AsyncSession = Depends(get_session)):
-    t = await s.get(Task, tid)
+    t = await get_scoped(s, Task, tid)
     if t:
         await s.delete(t)
         await s.commit()
@@ -197,7 +198,7 @@ async def delete_task(tid: str, s: AsyncSession = Depends(get_session)):
 @r.post("/tasks/{tid}/run", response_model=Started, summary="Run now")
 async def run_now(tid: str, s: AsyncSession = Depends(get_session)):
     import asyncio
-    t = await s.get(Task, tid)
+    t = await get_scoped(s, Task, tid)
     if not t:
         raise HTTPException(404)
     if t.status == "running":
@@ -208,6 +209,8 @@ async def run_now(tid: str, s: AsyncSession = Depends(get_session)):
 
 @r.get("/tasks/{tid}/runs", response_model=list[TaskRunOut])
 async def task_runs(tid: str, s: AsyncSession = Depends(get_session)):
+    if not await get_scoped(s, Task, tid):
+        raise HTTPException(404)
     rows = (await s.execute(select(TaskRun).where(TaskRun.task_id == tid).order_by(TaskRun.started_at.desc()).limit(30))).scalars().all()
     return [{"id": x.id, "status": x.status, "output": x.output[:3000], "error": x.error, "conversation_id": x.conversation_id, "usage": x.usage,
              "started_at": x.started_at.isoformat(), "finished_at": x.finished_at.isoformat() if x.finished_at else None} for x in rows]
@@ -215,7 +218,7 @@ async def task_runs(tid: str, s: AsyncSession = Depends(get_session)):
 
 @r.post("/tasks/{tid}/cancel", response_model=TaskOut, summary="Disable the task")
 async def pause_task(tid: str, s: AsyncSession = Depends(get_session)):
-    t = await s.get(Task, tid)
+    t = await get_scoped(s, Task, tid)
     if not t:
         raise HTTPException(404)
     t.enabled, t.status = False, "cancelled"
@@ -250,13 +253,13 @@ async def usage_summary(days: int = Query(7, ge=1, le=365), s: AsyncSession = De
 
 @r.get("/notifications", response_model=list[NotificationOut])
 async def notifications(s: AsyncSession = Depends(get_session)):
-    rows = (await s.execute(select(Notification).order_by(Notification.ts.desc()).limit(50))).scalars().all()
+    rows = (await s.execute(select(Notification).where(scoped(Notification)).order_by(Notification.ts.desc()).limit(50))).scalars().all()
     return [{"id": n.id, "ts": n.ts.isoformat(), "title": n.title, "body": n.body, "link": n.link, "read": n.read} for n in rows]
 
 
 @r.post("/notifications/read", response_model=Ok, summary="Mark all as read")
 async def read_all(s: AsyncSession = Depends(get_session)):
-    for n in (await s.execute(select(Notification).where(Notification.read.is_(False)))).scalars():
+    for n in (await s.execute(select(Notification).where(scoped(Notification), Notification.read.is_(False)))).scalars():
         n.read = True
     await s.commit()
     return {"ok": True}
@@ -686,6 +689,8 @@ async def approvals(s: AsyncSession = Depends(get_session)):
     from ..agent import PENDING
     out = []
     for p in sorted(PENDING.values(), key=lambda x: x["ts"]):
+        if p.get("workspace_id", DEFAULT) != current():
+            continue
         c = await s.get(Conversation, p["conversation_id"])
         out.append({**p, "title": c.title if c else "", "where": "/chat" if c and c.kind == "main" else f"/c/{p['conversation_id']}"})
     return out
@@ -699,24 +704,23 @@ async def home(s: AsyncSession = Depends(get_session)):
     titles: dict[str, str] = {}
     if running:
         ids = {x["conversation_id"] for x in running}
-        titles = dict((await s.execute(select(Conversation.id, Conversation.title).where(Conversation.id.in_(ids)))).all())
-    for x in running:
-        x["title"] = titles.get(x["conversation_id"], "")
-    upcoming = (await s.execute(select(Task).where(Task.enabled.is_(True), Task.next_run_at.is_not(None)).order_by(Task.next_run_at).limit(5))).scalars().all()
+        titles = dict((await s.execute(select(Conversation.id, Conversation.title).where(scoped(Conversation), Conversation.id.in_(ids)))).all())
+    running = [{**x, "title": titles[x["conversation_id"]]} for x in running if x["conversation_id"] in titles]
+    upcoming = (await s.execute(select(Task).where(scoped(Task), Task.enabled.is_(True), Task.next_run_at.is_not(None)).order_by(Task.next_run_at).limit(5))).scalars().all()
     brief_row = (await s.execute(
         select(Task, TaskRun).outerjoin(TaskRun, and_(TaskRun.task_id == Task.id, TaskRun.status == "completed"))
-        .where(Task.title == "Morning brief").order_by(TaskRun.started_at.desc().nulls_last()).limit(1)
+        .where(scoped(Task), Task.title == "Morning brief").order_by(TaskRun.started_at.desc().nulls_last()).limit(1)
     )).first()
     brief_task, brief_run = brief_row if brief_row else (None, None)
     latest = {"text": brief_run.output, "at": brief_run.started_at.isoformat()} if brief_run and brief_run.output else None
     notif_rows = (await s.execute(
         select(Notification, func.count().filter(Notification.read.is_(False)).over().label("unread"))
-        .order_by(Notification.ts.desc()).limit(5)
+        .where(scoped(Notification)).order_by(Notification.ts.desc()).limit(5)
     )).all()
     unread = int(notif_rows[0][1]) if notif_rows else 0
     updates = [n for n, _ in notif_rows]
     bad = await unreadable_provider_keys(s)
-    return {"keys_unreadable": bad, "paused": await agent_paused(s), "main_id": await main_conversation_id(s), "running": running, "pending_approvals": len(PENDING), "unread": unread,
+    return {"keys_unreadable": bad, "paused": await agent_paused(s), "main_id": await main_conversation_id(s), "running": running, "pending_approvals": sum(1 for p in PENDING.values() if p.get("workspace_id", DEFAULT) == current()), "unread": unread,
             "upcoming": [{"id": t.id, "title": t.title, "next_run_at": t.next_run_at.isoformat(), "trigger_type": t.trigger_type} for t in upcoming],
             "brief": {"enabled": bool(brief_task and brief_task.enabled), "id": brief_task.id if brief_task else None, "latest": latest},
             "updates": [{"id": n.id, "ts": n.ts.isoformat(), "title": n.title, "body": n.body[:240], "link": n.link, "read": n.read} for n in updates]}
@@ -736,7 +740,7 @@ If you have no connected apps or memories yet, say in two lines what you would n
 
 @r.post("/brief", response_model=TaskOut, summary="Create/update/disable the daily morning brief")
 async def brief(b: BriefIn, s: AsyncSession = Depends(get_session)):
-    t = (await s.execute(select(Task).where(Task.title == "Morning brief").limit(1))).scalar_one_or_none()
+    t = (await s.execute(select(Task).where(scoped(Task), Task.title == "Morning brief").limit(1))).scalar_one_or_none()
     if not t:
         t = Task(title="Morning brief", prompt=BRIEF_PROMPT)
         s.add(t)

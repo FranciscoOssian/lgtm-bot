@@ -41,7 +41,7 @@ trap 'rm -rf "$WORK"' EXIT
 docker save "lgtm-bot-back:$TAG" "lgtm-bot-front:$TAG" | gzip > "$WORK/images.tar.gz"
 cp "$REPO/docker-compose.yml" "$WORK/docker-compose.yml"
 # the local .env as is, plus the tag that was just built
-{ grep -v -E '^(IMAGE_TAG|COMPOSE_PROFILES)=' "$REPO/.env" || true; echo "IMAGE_TAG=$TAG"; } > "$WORK/.env"
+{ grep -v -E '^IMAGE_TAG=' "$REPO/.env" || true; echo "IMAGE_TAG=$TAG"; } > "$WORK/.env"
 tar -czf "$WORK/lgtm-bot-$TAG.tar.gz" -C "$WORK" images.tar.gz docker-compose.yml .env
 
 log "Sending to $INSTANCE:~/lgtm-bot"

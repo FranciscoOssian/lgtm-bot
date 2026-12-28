@@ -13,7 +13,7 @@ from .config import get_settings
 from .core import get_setting
 from .db import SessionLocal, init_db
 from .models import Task
-from .routes import agents, chat, data, files, push
+from .routes import agents, chat, data, files, push, workspaces
 from .routes import settings as settings_routes
 from .scheduler import run_task, run_worker
 from .schemas import RUN_EVENT_ADAPTER, Accepted, Ok
@@ -91,7 +91,8 @@ app.add_middleware(CORSMiddleware, allow_origins=get_settings().origins, allow_m
 
 api = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
 for mod in (chat, agents, settings_routes, data, files, push):
-    api.include_router(mod.r)
+    api.include_router(mod.r, dependencies=[Depends(workspaces.use_workspace)])
+api.include_router(workspaces.r)
 
 
 def build_openapi() -> dict:

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import UserDefinedType
 
 from .db import Base
+from .workspace import current as current_workspace
 
 
 def uid() -> str:
@@ -29,6 +30,17 @@ def now() -> datetime:
 
 
 TS = DateTime(timezone=True)
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
+    name: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(TS, default=now)
+
+
+def workspace_column() -> Mapped[str]:
+    return mapped_column(String, default=current_workspace, server_default="default", index=True)
 
 
 class Setting(Base):
@@ -67,6 +79,7 @@ class ModelConfig(Base):
 
 class Conversation(Base):
     __tablename__ = "conversations"
+    workspace_id: Mapped[str] = workspace_column()
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     title: Mapped[str] = mapped_column(String, default="New chat")
     kind: Mapped[str] = mapped_column(String, default="chat")  # main | chat (channel) | task | draft | agent
@@ -147,6 +160,7 @@ class Vector(UserDefinedType):
 
 class Memory(Base):
     __tablename__ = "memories"
+    workspace_id: Mapped[str] = workspace_column()
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     kind: Mapped[str] = mapped_column(String, default="semantic")  # profile|episodic|semantic|project|procedural
     text: Mapped[str] = mapped_column(Text)
@@ -161,6 +175,7 @@ class Memory(Base):
 
 class Task(Base):
     __tablename__ = "tasks"
+    workspace_id: Mapped[str] = workspace_column()
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     title: Mapped[str] = mapped_column(String)
     prompt: Mapped[str] = mapped_column(Text)
@@ -255,6 +270,7 @@ class Usage(Base):
 
 class Notification(Base):
     __tablename__ = "notifications"
+    workspace_id: Mapped[str] = workspace_column()
     id: Mapped[str] = mapped_column(String, primary_key=True, default=uid)
     ts: Mapped[datetime] = mapped_column(TS, default=now)
     title: Mapped[str] = mapped_column(String)

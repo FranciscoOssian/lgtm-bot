@@ -8,6 +8,7 @@ import { useTheme, type ThemePref } from "@/lib/theme";
 import { Tooltip } from "radix-ui";
 import Icon from "./Icons";
 import NotifySheet from "./NotifySheet";
+import WorkspaceMenu from "./WorkspaceMenu";
 import AgentPanel from "./agents/AgentPanel";
 import AgentTree, { agentsOf, AgentToggle } from "./agents/AgentTree";
 import Flights from "./agents/Flights";
@@ -98,6 +99,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           })}
           {convs.length === 0 && <div className="muted small pad">One channel per topic: “Job search”, “Finances”…</div>}
         </div>
+        <WorkspaceMenu primary className="wsrow" />
         <div className="sidefoot">
           <Link href="/settings" className={"navlink grow" + (active("/settings") ? " active" : "")} style={{ minHeight: 40 }}><Icon n="gear" />Settings</Link>
           <button className="iconbtn" title={home?.paused ? "Resume the agent" : "Pause the agent"} aria-label={home?.paused ? "Resume the agent" : "Pause the agent"} aria-pressed={!!home?.paused} onClick={togglePause}><Icon n={home?.paused ? "play" : "pause"} /></button>

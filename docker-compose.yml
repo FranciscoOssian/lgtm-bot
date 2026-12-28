@@ -31,6 +31,7 @@ services:
       API_KEY: ${API_KEY:?run ./setup.sh first}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}   # every address you open the app at (sign-in returns only to these)
       WORKSPACE_DIR: /data/workspace
+      WORKSPACES_DIR: /data/workspaces
       REGISTRY_URL: ${REGISTRY_URL:-}      # the server downloads it again when the copy in the image is missing or old
       INTEGRATION_PROVIDERS: ${INTEGRATION_PROVIDERS:-json,composio}   # catalog/connection hubs; json + composio by default
       COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}   # server-side only; empty = Composio provider disabled
@@ -40,6 +41,7 @@ services:
     ports: ["127.0.0.1:8000:8000"]       # published only for dictation (WebSocket); the API itself needs the key
     volumes:
       - whisper:/data/whisper          # model cache for local speech-to-text (downloaded once)
+      - workspaces:/data/workspaces    # files of the additional Workspaces
       - kokoro:/data/kokoro            # model cache for the local call voice (downloaded once)
       - ${WORKSPACE_DIR:-./workspace}:/data/workspace:z   # host folder (shared with other containers, e.g. DSH); chown it to uid 10001 or use podman's :U
 
@@ -54,6 +56,7 @@ services:
     ports: ["127.0.0.1:3000:3000"]
 
 volumes:
+  workspaces:
   whisper:
   kokoro:
   pgdata:

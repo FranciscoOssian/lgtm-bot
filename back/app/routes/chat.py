@@ -14,6 +14,7 @@ from ..core import main_conversation_id
 from ..db import SessionLocal, get_session
 from ..models import AgentMessage, Conversation, Message
 from ..schemas import ConversationDetail, ConversationOut, MainThread, Ok, RunStarted
+from ..workspace import get_scoped, scoped
 
 r = APIRouter()
 
@@ -51,7 +52,7 @@ class MsgIn(BaseModel):
 
 @r.get("/conversations", response_model=list[ConversationOut], summary="List channels (not the main thread)")
 async def list_conversations(s: AsyncSession = Depends(get_session)):
-    rows = (await s.execute(select(Conversation).where(Conversation.kind == "chat").order_by(Conversation.pinned.desc(), Conversation.updated_at.desc()).limit(200))).scalars().all()
+    rows = (await s.execute(select(Conversation).where(scoped(Conversation), Conversation.kind == "chat").order_by(Conversation.pinned.desc(), Conversation.updated_at.desc()).limit(200))).scalars().all()
     return [conv_out(c) for c in rows]
 
 
@@ -71,7 +72,7 @@ async def create_conversation(body: ConvIn, s: AsyncSession = Depends(get_sessio
 
 @r.get("/conversations/{cid}", response_model=ConversationDetail)
 async def get_conversation(cid: str, s: AsyncSession = Depends(get_session)):
-    c = await s.get(Conversation, cid)
+    c = await get_scoped(s, Conversation, cid)
     if not c or c.kind == "agent":
         raise HTTPException(404)
     msgs = (await s.execute(select(Message).where(Message.conversation_id == cid).order_by(Message.seq))).scalars().all()
@@ -86,7 +87,7 @@ async def get_conversation(cid: str, s: AsyncSession = Depends(get_session)):
 
 @r.patch("/conversations/{cid}", response_model=ConversationOut)
 async def patch_conversation(cid: str, body: ConvIn, s: AsyncSession = Depends(get_session)):
-    c = await s.get(Conversation, cid)
+    c = await get_scoped(s, Conversation, cid)
     if not c or c.kind == "agent":
         raise HTTPException(404)
     d = body.model_dump(exclude_unset=True)
@@ -98,6 +99,8 @@ async def patch_conversation(cid: str, body: ConvIn, s: AsyncSession = Depends(g
 
 @r.delete("/conversations/{cid}", response_model=Ok)
 async def delete_conversation(cid: str, s: AsyncSession = Depends(get_session)):
+    if await s.get(Conversation, cid) and not await get_scoped(s, Conversation, cid):
+        raise HTTPException(404)
     ids = [cid]
     frontier = [cid]
     while frontier:
@@ -117,7 +120,7 @@ async def delete_conversation(cid: str, s: AsyncSession = Depends(get_session)):
 async def send_message(cid: str, body: MsgIn):
     atts = [a.model_dump() for a in body.attachments]
     async with SessionLocal() as s:
-        c = await s.get(Conversation, cid)
+        c = await get_scoped(s, Conversation, cid)
         if not c or c.kind == "agent":
             raise HTTPException(404)
     try:
@@ -144,6 +147,8 @@ async def main_thread(s: AsyncSession = Depends(get_session)):
 
 @r.post("/conversations/{cid}/regenerate", response_model=RunStarted)
 async def regenerate(cid: str, tz: str | None = None, s: AsyncSession = Depends(get_session)):
+    if not await get_scoped(s, Conversation, cid):
+        raise HTTPException(404)
     if MANAGER.active(cid):
         raise HTTPException(409, "a run is already active in this conversation")
     last = (await s.execute(select(Message).where(Message.conversation_id == cid, Message.role == "user").order_by(Message.seq.desc()).limit(1))).scalar_one_or_none()

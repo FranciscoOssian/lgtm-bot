@@ -17,6 +17,7 @@ from .core import (
 from .db import SessionLocal
 from .models import Conversation, Memory, Message, Vector
 from .providers import ProviderError, complete_text, embed_texts
+from .workspace import scoped, use
 
 KINDS = {"profile", "episodic", "semantic", "project", "procedural"}
 _TRIVIAL = re.compile(r"^\s*(oi|olá|ola|hi|hello|hey|ok|obrigado|thanks|valeu|sim|não|nao|yes|no|continue|continua)\W*$", re.I)
@@ -54,7 +55,7 @@ def _vec_distance(query: list[float]):
 
 async def search_memory(s: AsyncSession, query: str, mode: str = "hybrid", limit: int = 5,
                         kind: str | None = None, project: str | None = None) -> list[dict]:
-    filters = [Memory.invalidated_at.is_(None)]
+    filters = [scoped(Memory), Memory.invalidated_at.is_(None)]
     if kind:
         filters.append(Memory.kind == kind)
     if project:
@@ -104,7 +105,7 @@ async def save_memory(s: AsyncSession, text: str, kind: str = "semantic", projec
     label = emb[1] if emb else None
     vec = emb[0][0] if emb else None
     existing = None
-    cands = (await s.execute(select(Memory.id, Memory.text).where(Memory.invalidated_at.is_(None), Memory.kind == kind).order_by(Memory.updated_at.desc()).limit(500))).all()
+    cands = (await s.execute(select(Memory.id, Memory.text).where(scoped(Memory), Memory.invalidated_at.is_(None), Memory.kind == kind).order_by(Memory.updated_at.desc()).limit(500))).all()
     for c in cands:
         if re.sub(r"\W+", " ", c.text.lower()).strip() == norm:
             existing = await s.get(Memory, c.id)
@@ -113,7 +114,7 @@ async def save_memory(s: AsyncSession, text: str, kind: str = "semantic", projec
         dist = _vec_distance(vec)
         row = (await s.execute(
             select(Memory.id, dist.label("dist"))
-            .where(Memory.invalidated_at.is_(None), Memory.kind == kind, Memory.embedding_model == label,
+            .where(scoped(Memory), Memory.invalidated_at.is_(None), Memory.kind == kind, Memory.embedding_model == label,
                    Memory.embedding.is_not(None), func.vector_dims(Memory.embedding) == len(vec))
             .order_by(dist).limit(1)
         )).first()
@@ -149,7 +150,7 @@ def cap_words(lines: list[str], max_words: int = PINNED_MAX_WORDS) -> list[str]:
 async def pinned_memories(s: AsyncSession) -> list[dict]:
     """Small, always-present memory: who the user is and how they want things done. Not retrieval-dependent:
     a preference like 'keep answers short' is never semantically close to the question being asked."""
-    rows = (await s.execute(select(Memory.id, Memory.kind, Memory.text).where(Memory.invalidated_at.is_(None), Memory.kind.in_(PINNED_KINDS))
+    rows = (await s.execute(select(Memory.id, Memory.kind, Memory.text).where(scoped(Memory), Memory.invalidated_at.is_(None), Memory.kind.in_(PINNED_KINDS))
                             .order_by(Memory.updated_at.desc()).limit(200))).all()
     lines = [(m, f"- [{m.id}] ({m.kind}) {m.text}") for m in rows]
     keep = cap_words([line for _, line in lines])
@@ -189,6 +190,7 @@ async def maybe_extract(conversation_id: str) -> None:
             conv = await s.get(Conversation, conversation_id)
             if not conv or conv.kind != "chat":
                 return
+            use(conv.workspace_id)
             cur = (await get_setting(s, f"extract:{conversation_id}")).get("seq", 0)
             msgs = (await s.execute(select(Message).where(Message.conversation_id == conversation_id, Message.seq > cur).order_by(Message.seq))).scalars().all()
             if len(msgs) < 6:

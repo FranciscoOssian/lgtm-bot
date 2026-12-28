@@ -12,6 +12,7 @@ from ..db import SessionLocal, get_session
 from ..models import AgentMessage, Conversation, Message, Usage
 from ..schemas import AgentDetail, AgentOut, Ok
 from ..tools.agents import stop_tree
+from ..workspace import get_scoped, scoped
 
 r = APIRouter()
 
@@ -83,7 +84,7 @@ async def _describe(s: AsyncSession, shown: list[Conversation]) -> list[dict]:
 @r.get("/agents", response_model=list[AgentOut], summary="Agents running now (and the ones that just finished)")
 async def list_agents(s: AsyncSession = Depends(get_session)):
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=LINGER_S)
-    q = select(Conversation).where(Conversation.kind == "agent",
+    q = select(Conversation).where(scoped(Conversation), Conversation.kind == "agent",
                                    (Conversation.agent_status == "running") | (Conversation.updated_at >= cutoff))
     shown = {c.id: c for c in (await s.execute(q)).scalars().all()}
     # keep the tree connected: a visible grandchild needs its parent listed even if that one finished long ago
@@ -95,7 +96,7 @@ async def list_agents(s: AsyncSession = Depends(get_session)):
 
 
 async def _agent(s: AsyncSession, agent_id: str) -> Conversation:
-    c = await s.get(Conversation, agent_id)
+    c = await get_scoped(s, Conversation, agent_id)
     if not c or c.kind != "agent":
         raise HTTPException(404)
     return c

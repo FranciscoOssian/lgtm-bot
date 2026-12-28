@@ -81,3 +81,11 @@ export const getWithSignal = <P extends PathsWith<"get">>(path: P, opts: Opts<Op
 /** Non-JSON endpoints (not callable through `api`): build URLs for the browser. */
 export const runStreamUrl = (runId: string, from = 0) => `/api/runs/${encodeURIComponent(runId)}/stream?from=${from}`;
 export const fileDownloadUrl = (path: string) => `/api/files/download?path=${encodeURIComponent(path)}`;
+
+/** Workspaces. Typed by hand until the OpenAPI snapshot is regenerated (`npm run gen:api`). */
+export type Workspace = { id: string; name: string; pending: number };
+export const workspaces = {
+  list: () => request("get", "/api/workspaces") as Promise<Workspace[]>,
+  create: (name: string) => request("post", "/api/workspaces", { json: { name } }) as Promise<Workspace>,
+  remove: (id: string) => request("delete", "/api/workspaces/{workspace_id}", { path: { workspace_id: id } }),
+};

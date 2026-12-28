@@ -7,6 +7,7 @@ import Icon from "@/components/Icons";
 import Markdown from "@/components/Markdown";
 import NeedsYou from "@/components/NeedsYou";
 import AgentDots from "@/components/ui/AgentDots";
+import WorkspaceMenu from "@/components/WorkspaceMenu";
 import { Group, Row, Section } from "@/components/ui/List";
 import Switch from "@/components/ui/Switch";
 import { MicButton, VoiceStrip } from "@/components/voice/Mic";
@@ -54,7 +55,7 @@ export default function Home() {
       <div className="xhero">
         <button className="mobile-only" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }} aria-label="Open channels" onClick={() => window.dispatchEvent(new Event("open-drawer"))}><AgentDots size={60} state={state} /></button>
         <span className="desktop-only"><AgentDots size={60} state={state} /></span>
-        <div><h1>{hello}</h1>{h?.paused && <span className="xs">Paused. Nothing runs in the background.</span>}</div>
+        <div style={{ minWidth: 0 }}><h1>{hello}</h1>{h?.paused && <span className="xs">Paused. Nothing runs in the background.</span>}<WorkspaceMenu className="mobile-only" /></div>
         <div className="xtools">
           {h?.main_id && <button className="iconbtn" aria-label="Start a call" title="Call your agent" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); host.start(h.main_id, "Main thread", { x: r.x + r.width / 2, y: r.y + r.height / 2 }); }}><Icon n="call" /></button>}
           <Link href="/settings" className="iconbtn mobile-only" aria-label="Settings"><Icon n="gear" /></Link>

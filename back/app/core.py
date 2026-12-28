@@ -8,6 +8,7 @@ from .db import SessionLocal
 from .models import Conversation, Event, ModelConfig, Provider, Setting, Usage
 from .providers import ProviderSpec
 from .security import decrypt
+from .workspace import scoped
 
 
 async def emit_event(scope_type: str, scope_id: str | None, type_: str, payload: dict) -> None:
@@ -119,7 +120,7 @@ async def unreadable_provider_keys(s: AsyncSession) -> int:
 
 
 async def main_conversation_id(s: AsyncSession) -> str:
-    r = await s.execute(select(Conversation).where(Conversation.kind == "main").limit(1))
+    r = await s.execute(select(Conversation).where(Conversation.kind == "main", scoped(Conversation)).limit(1))
     c = r.scalar_one_or_none()
     if not c:
         c = Conversation(kind="main", title="Main thread")

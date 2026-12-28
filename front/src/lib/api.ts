@@ -1,6 +1,6 @@
 // App-level helpers. API access lives in src/lib/api/ (typed from OpenAPI).
-export { api, ApiError, runStreamUrl, fileDownloadUrl } from "./api/client";
-export type { S } from "./api/client";
+export { api, ApiError, runStreamUrl, fileDownloadUrl, workspaces } from "./api/client";
+export type { S, Workspace } from "./api/client";
 
 export const fmtCost = (c?: number) => (c ? (c < 0.01 ? `$${c.toFixed(5)}` : `$${c.toFixed(3)}`) : "$0");
 export const ago = (iso?: string | null) => {

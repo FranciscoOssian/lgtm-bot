@@ -36,6 +36,11 @@ async def init_db() -> None:
         await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS depth INTEGER DEFAULT 0 NOT NULL"))
         await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS agent_status VARCHAR"))
         await conn.execute(text("ALTER TABLE conversations ADD COLUMN IF NOT EXISTS agent_config JSON DEFAULT '{}'::json NOT NULL"))
+        # Workspaces: rows that existed before belong to the first one, "default".
+        for table in ("conversations", "memories", "tasks", "notifications"):
+            await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS workspace_id VARCHAR DEFAULT 'default' NOT NULL"))
+            await conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_workspace_id ON {table} (workspace_id)"))
+        await conn.execute(text("INSERT INTO workspaces (id, name, created_at) VALUES ('default', 'Main', now()) ON CONFLICT (id) DO NOTHING"))
         coltype = (await conn.execute(text(
             "SELECT format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
             "WHERE a.attrelid = 'memories'::regclass AND a.attname = 'embedding' AND NOT a.attisdropped"

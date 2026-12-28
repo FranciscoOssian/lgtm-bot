@@ -46,6 +46,8 @@ from .providers import ProviderError, stream_chat
 from .push import push_notification
 from .tools.base import Tool, ToolContext, ToolError, truncate
 from .tools.builtin import BUILTIN, mcp_full_name, mcp_tools_for
+from .workspace import current as current_workspace
+from .workspace import use as use_workspace
 
 FS_WRITE = {"write_file", "edit_file"}
 log = logging.getLogger(__name__)
@@ -806,6 +808,7 @@ async def run_tools(state: S, config) -> S:
                             agent_title = c.title if c else ""
                     entry["conversation_id"] = getattr(rc.tctx, "root_id", "") or rc.conv_id
                     entry["reason"] = (f"Agent: {agent_title or 'agent'}. " + (why or "")).rstrip()
+                entry["workspace_id"] = current_workspace()
                 PENDING[call["id"]] = entry
                 await run.emit({"type": "approval_request", "id": call["id"], "name": name, "args": args, "access": tool.access,
                                 **({"reason": why} if why else {})})
@@ -944,6 +947,7 @@ async def start_run(conv_id: str, user_text: str, attachments: list | None = Non
         conv = await s.get(Conversation, conv_id)
         if not conv:
             raise LookupError("conversation not found")
+        use_workspace(getattr(conv, "workspace_id", None))  # everything below, and the run task, stays in it
         if add_user:
             s.add(Message(conversation_id=conv_id, role="user", text=user_text, attachments=attachments or []))
         if add_user and conv.title == "New chat" and user_text.strip():

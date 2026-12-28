@@ -5,6 +5,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .workspace import DEFAULT, current
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -12,7 +14,8 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     api_key: str = "change-me"
     frontend_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
-    workspace_dir: str = "./workspace"
+    workspace_dir: str = "./workspace"  # files of the first Workspace
+    workspaces_dir: str = "./workspaces"  # one folder per additional Workspace; must not be inside workspace_dir
     embedded_worker: bool = True
     # harness defaults (overridable per run / per task)
     max_iterations: int = 60
@@ -55,7 +58,10 @@ class Settings(BaseSettings):
 
     @property
     def workspace(self) -> Path:
-        p = Path(self.workspace_dir).expanduser().resolve()
+        """Folder of the active Workspace."""
+        ws_id = current()
+        root = Path(self.workspace_dir) if ws_id == DEFAULT else Path(self.workspaces_dir) / ws_id
+        p = root.expanduser().resolve()
         p.mkdir(parents=True, exist_ok=True)
         return p
 

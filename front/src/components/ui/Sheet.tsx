@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useScrollEdges } from "@/lib/hooks/useScrollEdges";
 import Icon from "@/components/Icons";
 
-function useMobile() {
+export function useMobile() {
   const [m, setM] = useState(false);
   useEffect(() => { const q = matchMedia("(max-width:800px)"); const f = () => setM(q.matches); f(); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
   return m;

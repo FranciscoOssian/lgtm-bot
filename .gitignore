@@ -21,3 +21,4 @@ back/registry.tmp
 back/registry-cache/
 back/data/composio-registry.json
 lgtm-agents-plan
+workspaces/

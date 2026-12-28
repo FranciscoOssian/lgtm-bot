@@ -14,6 +14,7 @@ from .db import SessionLocal
 from .models import Conversation, Message, Task, TaskRun
 from .notify import notify
 from .schedule import compute_next  # re-exported: existing callers import it from here
+from .workspace import use
 
 MAX_FAILURES = 3
 RUN_TIMEOUT = 1200
@@ -37,6 +38,7 @@ async def run_task(task_id: str, trigger: str = "schedule") -> str | None:
         t = await s.get(Task, task_id)
         if not t:
             return None
+        use(t.workspace_id)
         conv = Conversation(title=f"Task: {t.title}", kind="task")
         s.add(conv)
         await s.flush()
@@ -60,6 +62,8 @@ async def run_task(task_id: str, trigger: str = "schedule") -> str | None:
         error = f"{type(e).__name__}: {str(e)[:300]}"
     async with SessionLocal() as s:
         t, tr = await s.get(Task, task_id), await s.get(TaskRun, tr.id)
+        if not t or not tr:  # deleted while it ran
+            return None
         tr.status, tr.output, tr.error, tr.usage, tr.finished_at = ("failed" if error else "completed"), output, error, usage, _utc()
         if error:
             t.failures += 1

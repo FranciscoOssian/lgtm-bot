@@ -299,3 +299,17 @@ summary{cursor:pointer}details>summary{margin:6px 0}
 .xconn-row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:var(--r-md)}
 .xconn-row .xmain{flex:1;min-width:0;display:flex;flex-direction:column}
 .xconn-ok{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--ok)}
+
+/* Workspace switcher */
+.wsbtn{position:relative;min-width:0;display:inline-flex;align-items:center;gap:6px;background:none;border:0;cursor:pointer;color:var(--muted);height:36px;padding:0 8px;border-radius:9px;max-width:100%;font-size:13px}
+.wsbtn.wsrow{width:100%;flex:none;margin-top:4px}.wsbtn.wsrow span{flex:1;text-align:left}
+.wsbtn:hover{background:var(--panel2);color:var(--text)}
+.wsmenu{z-index:60;min-width:220px;max-width:280px;max-height:60dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:6px}
+.wsitem{display:flex;align-items:center;gap:8px;min-height:36px;padding:6px 10px;border-radius:8px;cursor:pointer;outline:none}
+.wsitem[data-highlighted]{background:var(--panel2)}
+.wsitem small{color:var(--muted)}
+.wsline{display:flex;align-items:center;gap:2px}.wsline .wsitem.grow{min-width:0}
+.wsitem.wsdel{flex:none;justify-content:center;width:36px;padding:0;color:var(--muted)}.wsitem.wsdel[data-highlighted],.wsbtn.wsdel:hover{color:var(--err)}
+.wssep{height:1px;background:var(--line);margin:6px 4px}
+.wsbtn.mobile-only{display:none}
+@media (max-width:800px){.wsbtn.mobile-only{display:inline-flex;margin-left:-8px;min-height:40px}}
